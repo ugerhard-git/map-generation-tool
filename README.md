@@ -62,7 +62,7 @@ The fourth tool is a prototype and not linked from the others yet: it is publish
 - **Blue line, not clickable:** a blue line is drawn, but a click there opens another panorama or none.
 - **Clickable, no blue line**, **Blue line without a panorama** and, for links you give, **No longer exists**.
 
-Scan the area the map shows, or paste Google Maps links or panorama ids: each is checked, and the hidden panoramas around it too. The panoramas download as a map-making.app file, tagged with their kind, year and Google's source word. "How it works" on the page and the "?" buttons next to every step and setting explain what each does and what the tool can get wrong. It needs no Google key, but it asks addresses of Google that are not documented, so it may stop working without notice. How it decides is in [How the code works](docs/how-the-code-works.md).
+Scan the area the map shows, or paste Google Maps links or panorama ids: each is checked, and the hidden panoramas around it too. The panoramas of Google Arts & Culture's Street View pages come with the tool, in a list brought up to date once a month: check all of them, or only those added since a month. The panoramas download as a map-making.app file, tagged with their kind, year and Google's source word. "How it works" on the page and the "?" buttons next to every step and setting explain what each does and what the tool can get wrong. It needs no Google key, but it asks addresses of Google that are not documented, so it may stop working without notice. How it decides is in [How the code works](docs/how-the-code-works.md).
 
 ## Using it
 
@@ -100,35 +100,37 @@ The tests drive the page in a headless browser. Google's script and the map tile
 
 ## Project layout
 
-| Path                         | What it is                                                                          |
-| ---------------------------- | ----------------------------------------------------------------------------------- |
-| `src/page.html`              | The Map Generation Tool's markup and site owner settings                            |
-| `src/style.css`              | The Map Generation Tool's styles                                                    |
-| `src/icon.svg`               | The page icon; `npm run icons` makes the PNG versions next to it                    |
-| `src/app.js`                 | The Map Generation Tool's own app code                                              |
-| `src/unofficial/`            | Unofficial's markup, styles and own app code                                        |
-| `src/distribution/`          | Distribution's markup, styles and app code                                          |
-| `src/hidden-coverage/`       | Hidden coverage's markup, styles and app code (a prototype)                         |
-| `src/shared/`                | Code, markup and styles both tools use                                              |
-| `src/assemble.js`            | Puts a page's files and the shared parts together                                   |
-| `src/build.js`               | Builds both pages into `dist/`                                                      |
-| `src/land.js`                | Makes the land map for the pages, during the build                                  |
-| `src/countries.js`           | Land area, continent and country per place, for Unofficial and Distribution (build) |
-| `src/data/vali.json`         | Country distributions and continents from Vali (generated)                          |
-| `tools/vali.js`              | Updates `src/data/vali.json` from Vali; runs monthly on GitHub                      |
-| `src/data/country-tags.json` | The tag each country gets in the map file (edited by hand)                          |
-| `src/data/population.json`   | Unofficial's populations, from Natural Earth (generated)                            |
-| `tools/population.js`        | Updates `src/data/population.json` from Natural Earth (by hand)                     |
-| `src/data/settlements.bin`   | Where the towns and villages are, from the GHSL (generated; see `.json` beside it)  |
-| `tools/settlements.js`       | Makes `src/data/settlements.bin` from the GHSL's degree of urbanisation (by hand)   |
-| `src/data/landscape/`        | The landscape map, from ESA WorldCover (generated; see `landscape.json` beside it)  |
-| `tools/landscape.js`         | Makes the landscape map `src/data/landscape/` from ESA WorldCover (on GitHub)       |
-| `src/data/terrain/`          | The terrain map, from the Copernicus DEM (generated; see `terrain.json` beside it)  |
-| `tools/terrain.js`           | Makes the terrain map `src/data/terrain/` from the Copernicus DEM (on GitHub)       |
-| `tests/`                     | Browser tests, one file per feature area                                            |
-| `docs/`                      | [How the code works](docs/how-the-code-works.md), for developers                    |
-| `CONTRIBUTING.md`            | How to make a change, and the rules                                                 |
-| `SECURITY.md`                | How to report a security problem, and the protections                               |
+| Path                             | What it is                                                                          |
+| -------------------------------- | ----------------------------------------------------------------------------------- |
+| `src/page.html`                  | The Map Generation Tool's markup and site owner settings                            |
+| `src/style.css`                  | The Map Generation Tool's styles                                                    |
+| `src/icon.svg`                   | The page icon; `npm run icons` makes the PNG versions next to it                    |
+| `src/app.js`                     | The Map Generation Tool's own app code                                              |
+| `src/unofficial/`                | Unofficial's markup, styles and own app code                                        |
+| `src/distribution/`              | Distribution's markup, styles and app code                                          |
+| `src/hidden-coverage/`           | Hidden coverage's markup, styles and app code (a prototype)                         |
+| `src/shared/`                    | Code, markup and styles both tools use                                              |
+| `src/assemble.js`                | Puts a page's files and the shared parts together                                   |
+| `src/build.js`                   | Builds both pages into `dist/`                                                      |
+| `src/land.js`                    | Makes the land map for the pages, during the build                                  |
+| `src/countries.js`               | Land area, continent and country per place, for Unofficial and Distribution (build) |
+| `src/data/vali.json`             | Country distributions and continents from Vali (generated)                          |
+| `tools/vali.js`                  | Updates `src/data/vali.json` from Vali; runs monthly on GitHub                      |
+| `src/data/country-tags.json`     | The tag each country gets in the map file (edited by hand)                          |
+| `src/data/population.json`       | Unofficial's populations, from Natural Earth (generated)                            |
+| `tools/population.js`            | Updates `src/data/population.json` from Natural Earth (by hand)                     |
+| `src/data/arts-and-culture.json` | Google Arts & Culture's Street View pages and panoramas (generated)                 |
+| `tools/arts-and-culture.js`      | Updates it from the site's sitemap; runs monthly on GitHub                          |
+| `src/data/settlements.bin`       | Where the towns and villages are, from the GHSL (generated; see `.json` beside it)  |
+| `tools/settlements.js`           | Makes `src/data/settlements.bin` from the GHSL's degree of urbanisation (by hand)   |
+| `src/data/landscape/`            | The landscape map, from ESA WorldCover (generated; see `landscape.json` beside it)  |
+| `tools/landscape.js`             | Makes the landscape map `src/data/landscape/` from ESA WorldCover (on GitHub)       |
+| `src/data/terrain/`              | The terrain map, from the Copernicus DEM (generated; see `terrain.json` beside it)  |
+| `tools/terrain.js`               | Makes the terrain map `src/data/terrain/` from the Copernicus DEM (on GitHub)       |
+| `tests/`                         | Browser tests, one file per feature area                                            |
+| `docs/`                          | [How the code works](docs/how-the-code-works.md), for developers                    |
+| `CONTRIBUTING.md`                | How to make a change, and the rules                                                 |
+| `SECURITY.md`                    | How to report a security problem, and the protections                               |
 
 ## Credits
 
