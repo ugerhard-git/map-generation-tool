@@ -37,6 +37,10 @@
         <p class="lede">
           Find official Street View panoramas that exist but cannot be clicked on Google Maps.
         </p>
+        <p class="toplinks">
+          <button type="button" class="howbtn" id="howBtn">How it works</button>
+          <button type="button" class="howbtn" id="limitsBtn">What it can get wrong</button>
+        </p>
         <p class="msg note prototype">
           A prototype. It asks addresses of Google that are not documented, so it may stop working without
           notice.
@@ -44,7 +48,10 @@
 
         <!-- Step 1: scanning an area (app.js: step 1) -->
         <section class="step" id="stepArea">
-          <h2><span class="n">1</span>Scan an area</h2>
+          <h2>
+            <span class="n">1</span>Scan an area
+            <button type="button" class="help" data-help="scan" aria-label="Help: scanning an area">?</button>
+          </h2>
           <div class="field">
             <label for="goTo">Go to</label>
             <div class="go-row">
@@ -59,7 +66,17 @@
 
         <!-- Step 2: checking links (app.js: step 2) -->
         <section class="step" id="stepLinks">
-          <h2><span class="n">2</span>Or check panoramas you know</h2>
+          <h2>
+            <span class="n">2</span>Or check panoramas you know
+            <button
+              type="button"
+              class="help"
+              data-help="links"
+              aria-label="Help: checking panoramas you know"
+            >
+              ?
+            </button>
+          </h2>
           <div class="field">
             <label for="links">Google Maps links or panorama ids, one per line</label>
             <textarea id="links" rows="4" spellcheck="false"></textarea>
@@ -73,11 +90,21 @@
             <input type="file" id="mapFile" accept=".json,application/json" class="visually-hidden" />
             <span class="hint" id="mapFileInfo" role="status"></span>
           </p>
-          <label class="check"
-            ><input type="checkbox" id="around" /><span
-              >Also check the hidden panoramas next to each</span
-            ></label
-          >
+          <div class="checkrow">
+            <label class="check"
+              ><input type="checkbox" id="around" /><span
+                >Also check the hidden panoramas next to each</span
+              ></label
+            >
+            <button
+              type="button"
+              class="help"
+              data-help="around"
+              aria-label="Help: the panoramas next to each"
+            >
+              ?
+            </button>
+          </div>
           <button type="button" class="btn primary go" id="check">Check these panoramas</button>
         </section>
 
@@ -86,8 +113,23 @@
 
         <!-- Step 3: what was found (app.js: results) -->
         <section class="step" id="stepFound">
-          <h2><span class="n">3</span>What was found</h2>
-          <p class="hint">Tick what the map shows and the map file gets.</p>
+          <h2>
+            <span class="n">3</span>What was found
+            <button
+              type="button"
+              class="help"
+              data-help="results"
+              aria-label="Help: the results and the map file"
+            >
+              ?
+            </button>
+          </h2>
+          <div class="labelrow">
+            <p class="hint">Tick what the map shows and the map file gets.</p>
+            <button type="button" class="help" data-help="kinds" aria-label="Help: the kinds of findings">
+              ?
+            </button>
+          </div>
           <ul class="kinds" id="kinds"></ul>
           <p class="hint" id="ordinary"></p>
         </section>
@@ -96,21 +138,56 @@
         <section class="step" id="stepSettings">
           <h2><span class="n">4</span>Settings</h2>
           <div class="field">
-            <label for="spacing">Check one panorama every</label>
+            <div class="labelrow">
+              <label for="spacing">Check one panorama every</label>
+              <button
+                type="button"
+                class="help"
+                data-help="spacing"
+                aria-label="Help: how many panoramas are checked"
+              >
+                ?
+              </button>
+            </div>
             <input type="number" id="spacing" min="10" max="200" step="5" /> <span class="unit">m</span>
             <p class="hint">Smaller finds more and takes longer.</p>
           </div>
           <div class="field">
-            <label for="maxTiles">Largest area to scan</label>
+            <div class="labelrow">
+              <label for="maxTiles">Largest area to scan</label>
+              <button type="button" class="help" data-help="maxTiles" aria-label="Help: the largest area">
+                ?
+              </button>
+            </div>
             <input type="number" id="maxTiles" min="1" max="5000" step="1" />
             <span class="unit">map tiles (each about 300 m wide)</span>
           </div>
           <div class="field">
-            <label for="parallel">Requests to Google at the same time</label>
+            <div class="labelrow">
+              <label for="parallel">Requests to Google at the same time</label>
+              <button
+                type="button"
+                class="help"
+                data-help="parallel"
+                aria-label="Help: requests at the same time"
+              >
+                ?
+              </button>
+            </div>
             <input type="number" id="parallel" min="1" max="12" step="1" />
           </div>
           <div class="field">
-            <label for="islandLimit">Panoramas to check around each link</label>
+            <div class="labelrow">
+              <label for="islandLimit">Panoramas to check around each link</label>
+              <button
+                type="button"
+                class="help"
+                data-help="islandLimit"
+                aria-label="Help: panoramas around each link"
+              >
+                ?
+              </button>
+            </div>
             <input type="number" id="islandLimit" min="1" max="5000" step="1" />
           </div>
         </section>
@@ -118,6 +195,351 @@
 
       <!--SHARED stage.html-->
     </div>
+    <!-- Help dialog, opened by the "?" buttons and "How it works"; its text comes from the help texts below
+         (app.js: help and dialogs). The same markup as the other tools' (src/shared/dialogs.html). -->
+    <div class="dialog" id="help" hidden>
+      <div
+        class="dialog-box"
+        id="helpBox"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="helpTitle"
+        tabindex="-1"
+      >
+        <button type="button" class="dialog-x" id="helpX" aria-label="Close">×</button>
+        <h2 id="helpTitle"></h2>
+        <div id="helpBody"></div>
+        <button type="button" class="btn primary" id="helpOk">OK</button>
+      </div>
+    </div>
+    <!-- Help texts: each template's first heading is the dialog's title. A button with data-help-link opens
+         another text in the same dialog. -->
+    <template id="help-how">
+      <h2>How Hidden coverage works</h2>
+      <p>
+        Google has official Street View panoramas that you cannot reach by clicking on Google Maps. Their
+        direct links still open. This tool finds them.
+      </p>
+      <h3>Why a panorama can be hidden</h3>
+      <p>Google keeps three separate records of where its panoramas are:</p>
+      <ul>
+        <li>
+          <b>The nearest panorama.</b> When you click on the map, Google looks up the panorama nearest to that
+          spot. A panorama that is never the answer cannot be clicked.
+        </li>
+        <li>
+          <b>The blue lines.</b> The lines you see after picking up the little yellow person are pictures.
+          They are drawn separately, and can be missing where panoramas exist, or drawn where none can be
+          opened.
+        </li>
+        <li>
+          <b>The list of a map tile.</b> Google can list the panoramas inside a small square of the map (about
+          300 m wide). Some map generators read this list (often called "Zoom").
+        </li>
+      </ul>
+      <p>
+        A panorama can be missing from any of the three. The tool checks each panorama against all three and
+        sorts it into a kind.
+        <button type="button" class="linkbtn" data-help-link="kinds">The kinds, one by one</button>
+      </p>
+      <h3>Two ways to search</h3>
+      <ul>
+        <li>
+          <b>Scan an area</b> when you want to know what is hidden in a place.
+          <button type="button" class="linkbtn" data-help-link="scan">How a scan works</button>
+        </li>
+        <li>
+          <b>Check panoramas you know</b> when you already have links, panorama ids or a map file.
+          <button type="button" class="linkbtn" data-help-link="links">What you can paste</button>
+        </li>
+      </ul>
+      <h3>What you get</h3>
+      <p>
+        Every finding is a dot on the map; click it for its date, its link and what is known about it. The
+        panoramas download as a map-making.app map file.
+        <button type="button" class="linkbtn" data-help-link="results">The results and the map file</button>
+      </p>
+      <h3>Good to know</h3>
+      <ul>
+        <li>You need no Google key, and nothing you enter is sent anywhere but to Google.</li>
+        <li>
+          This is a prototype. It asks Google in ways Google does not document, so it can stop working without
+          notice, and some answers are wrong.
+          <button type="button" class="linkbtn" data-help-link="limits">What the tool can get wrong</button>
+        </li>
+      </ul>
+    </template>
+    <template id="help-kinds">
+      <h2>The kinds of findings</h2>
+      <p>
+        Each panorama is checked three ways: does a click on the map open it, is a blue line drawn at it, and
+        is it in the list of its map tile? The answers give its kind.
+      </p>
+      <dl class="help-kinds">
+        <dt>Listed only</dt>
+        <dd>
+          No blue line, and a click does not open it, but Google lists it for its map tile. Map generators
+          with a "Zoom" provider can land on these. Often new photos that are not fully published yet.
+        </dd>
+        <dt>Direct link only</dt>
+        <dd>
+          No blue line, a click does not open it, and no list has it. Only its link leads there, or stepping
+          over from a panorama next to it. Much of Google Arts &amp; Culture and other special collections are
+          like this, and so is coverage Google took off the map without deleting it.
+        </dd>
+        <dt>Blue line, not clickable</dt>
+        <dd>
+          A blue line is drawn there, but clicking it opens a different panorama, or nothing. You can usually
+          step onto these from the coverage around them.
+        </dd>
+        <dt>Clickable, no blue line</dt>
+        <dd>
+          Clicking the exact spot opens it, but no blue line shows that anything is there. Not hidden in the
+          strict sense, but easy to miss.
+        </dd>
+        <dt>Blue line without a panorama</dt>
+        <dd>
+          A piece of blue line on which no panorama was found, by any of the three ways. Either the line is
+          left over from removed coverage, or its panoramas are hidden and nothing nearby names them. This is
+          a spot, not a panorama, so it is not in the map file. Its dot links to Google Maps at that spot.
+        </dd>
+        <dt>No longer exists</dt>
+        <dd>Only for links and ids you give: Google no longer has this panorama. Not in the map file.</dd>
+      </dl>
+      <p>
+        Everything else is <b>ordinary</b>: a click opens it and a blue line is drawn. Ordinary panoramas are
+        only counted. An older photo of a place that also has a newer one counts as ordinary too, as Google
+        Maps shows it under "See more dates".
+      </p>
+      <p>
+        In the numbers, "hidden" means the first three kinds: Listed only, Direct link only, and Blue line,
+        not clickable.
+      </p>
+    </template>
+    <template id="help-scan">
+      <h2>Scan an area</h2>
+      <p>
+        Move and zoom the map to the place you want to search, then press "Scan the area shown". Exactly the
+        part of the map you see is scanned; a dashed frame marks it afterwards.
+      </p>
+      <h3>Getting there</h3>
+      <p>
+        "Go to" takes a latitude and longitude ("34.0663, -118.6003") or a Google Maps link, and moves the map
+        there. The light blue lines on the map are Google's own blue lines, so you can see where coverage is
+        drawn before you scan.
+      </p>
+      <h3>How large an area</h3>
+      <p>
+        The area is counted in map tiles, squares about 300 m wide (smaller far from the equator). The line
+        above the button says how many the map shows. If it is more than "Largest area to scan" allows, the
+        button is greyed out: zoom in, or raise the limit under Settings.
+      </p>
+      <h3>What a scan does</h3>
+      <ol>
+        <li>It reads every map tile of the area: Google's list of its panoramas, and its blue lines.</li>
+        <li>
+          It checks panoramas, one for every stretch of about 30 m ("Check one panorama every"). From each it
+          also takes the panoramas Google names as lying next to it, and checks those. This is how panoramas
+          on a blue line that cannot be clicked are found: no list has them, but their neighbours name them.
+        </li>
+        <li>
+          Last, it looks at blue lines where it knows no panorama, and asks Google for the nearest one. If
+          there is none, the spot becomes a "Blue line without a panorama".
+        </li>
+      </ol>
+      <h3>How long it takes</h3>
+      <p>
+        A scan needs two requests to Google for every panorama it checks, and two for every map tile. Open
+        country is quick; a town centre has many times more panoramas and takes many times longer. The bar at
+        the bottom shows the progress, and "Stop" ends the scan and keeps what was found.
+      </p>
+      <p>
+        A scan cannot find "Direct link only" panoramas unless a panorama in the area names them. For those,
+        use "Check panoramas you know".
+      </p>
+    </template>
+    <template id="help-links">
+      <h2>Check panoramas you know</h2>
+      <p>
+        Paste what you have, one per line, and press "Check these panoramas". Each panorama is checked and
+        sorted into its kind; ordinary ones are only counted.
+      </p>
+      <h3>What you can paste</h3>
+      <ul>
+        <li>
+          <b>A Google Maps link of a Street View</b>, copied from the browser's address bar while the panorama
+          is open. It is long and contains the panorama's id (after "!1s").
+        </li>
+        <li>
+          <b>A Google Arts &amp; Culture link</b> of a Street View that contains "sv_pid=" (use "Share" in the
+          Street View there).
+        </li>
+        <li><b>A panorama id</b> on its own: 22 letters, digits, "-" and "_".</li>
+      </ul>
+      <p>
+        <b>Short links</b> (maps.app.goo.gl) cannot be read here, as the page is not allowed to follow them.
+        Open the short link in your browser, wait until Street View shows, and copy the long address.
+      </p>
+      <p>
+        Only Google's own panoramas are checked. Photospheres and other panoramas by visitors have longer ids
+        and are left out; lines without an id are counted in a note.
+      </p>
+      <h3>A map file</h3>
+      <p>
+        "Add the panoramas of a map file" reads a map-making.app map file (JSON) and adds the panorama id of
+        each of its locations to the field. The file is read in your browser and never uploaded. Locations
+        without an id of Google's own kind are left out and counted.
+      </p>
+      <p>
+        With a large map file, consider switching off "Also check the hidden panoramas next to each", or the
+        search can take very long.
+        <button type="button" class="linkbtn" data-help-link="around">What that option does</button>
+      </p>
+      <p>Up to 5,000 panoramas are checked at a time.</p>
+    </template>
+    <template id="help-around">
+      <h2>Also check the hidden panoramas next to each</h2>
+      <p>
+        Hidden panoramas rarely come alone: a museum tour or a closed road has dozens that lead to each other.
+        With this ticked, the search goes on from every hidden panorama to the panoramas Google names as lying
+        next to it, and from those to the next, so one link uncovers its whole group.
+      </p>
+      <p>
+        The search only goes on from hidden panoramas, never from ordinary ones, so it stays inside the group.
+        It stops at the limit under Settings, "Panoramas to check around each link".
+      </p>
+      <p>
+        Untick it to check only the panoramas you gave: to see which locations of a map file are hidden, for
+        example. That is much faster.
+      </p>
+    </template>
+    <template id="help-results">
+      <h2>The results and the map file</h2>
+      <h3>The list</h3>
+      <p>
+        "What was found" lists each kind with its colour on the map and the number found. Untick a kind to
+        take it off the map and out of the map file.
+        <button type="button" class="linkbtn" data-help-link="kinds">What the kinds mean</button>
+      </p>
+      <h3>The dots</h3>
+      <p>
+        Click a dot for the name Google attaches to the place (if any), the month of the photo, Google's word
+        for where the photo comes from, the panorama id, and a button that opens it in Street View. That link
+        opens hidden panoramas too.
+      </p>
+      <p>
+        The source word is Google's own and not explained anywhere. So far, ordinary car coverage says
+        "launch" and special collections, such as museum tours, say "scout".
+      </p>
+      <h3>The line at the bottom</h3>
+      <ul>
+        <li><b>Panoramas checked</b>: how many were looked at, ordinary ones included.</li>
+        <li><b>Not Google's own</b>: panoramas by visitors that were skipped.</li>
+        <li>
+          <b>Could not be checked</b>: Google gave no answer, twice. These are never counted as hidden or
+          deleted. Run the search again to check them.
+        </li>
+        <li><b>Requests</b>: how often Google was asked.</li>
+      </ul>
+      <h3>The map file</h3>
+      <p>
+        "Download map file" saves the panoramas of the ticked kinds as a map-making.app map file
+        (hidden-coverage.json); "Copy" puts the same on the clipboard, to paste into map-making.app. Each
+        location has its panorama id, so it opens exactly that panorama, and these tags: its kind, the year of
+        the photo, and the source ("Source: scout").
+      </p>
+      <p>
+        "Blue line without a panorama" and "No longer exists" are not in the map file, as there is no panorama
+        to open.
+      </p>
+      <p>
+        Results add up over several searches until you press "Clear". Nothing is kept when you close the page,
+        so download what you want to keep.
+      </p>
+    </template>
+    <template id="help-spacing">
+      <h2>Check one panorama every … m</h2>
+      <p>
+        Along a road, Google has a panorama about every 10 m. Checking every one would take three times as
+        many requests and find little more, as hidden panoramas come in stretches. So the ground is divided
+        into squares of this size, and one panorama per square is checked.
+      </p>
+      <ul>
+        <li>
+          <b>Smaller</b> (10 to 20 m): finds short hidden stretches and gives more dots, but takes longer.
+        </li>
+        <li><b>Larger</b> (50 m and more): fast, for a first look at a large area.</li>
+      </ul>
+      <p>
+        The same size is used for blue lines: a piece of line shorter than this without a panorama can be
+        missed. 30 m to start with; 10 to 200 m.
+      </p>
+    </template>
+    <template id="help-maxTiles">
+      <h2>Largest area to scan</h2>
+      <p>
+        A scan is refused when the map shows more map tiles than this, so that a click while zoomed out does
+        not start hours of requests. A map tile is a square about 300 m wide at the equator and narrower
+        towards the poles (about 200 m in central Europe).
+      </p>
+      <p>
+        150 tiles to start with, about 3.7 km by 3.7 km at the equator. Raise it for larger areas, up to
+        5,000. In a town, expect about 50 requests to Google per tile.
+      </p>
+    </template>
+    <template id="help-parallel">
+      <h2>Requests to Google at the same time</h2>
+      <p>
+        How many questions are open with Google at once. More is faster. If Google starts refusing, the line
+        at the bottom shows "could not be checked", and after eight refusals in a row the search stops with a
+        message. Then wait a while and try a lower number.
+      </p>
+      <p>4 to start with; 1 to 12.</p>
+    </template>
+    <template id="help-islandLimit">
+      <h2>Panoramas to check around each link</h2>
+      <p>
+        With "Also check the hidden panoramas next to each" ticked, the search spreads from each hidden
+        panorama to those next to it. This is the most panoramas it checks that way for each link, id or
+        map-file location you gave. With 3 links and a limit of 300, up to 900 panoramas are checked around
+        them.
+      </p>
+      <p>
+        A museum tour has a few dozen panoramas, a hidden road can have thousands. Raise the limit when a
+        group looks cut off on the map. 300 to start with; 1 to 5,000.
+      </p>
+    </template>
+    <template id="help-limits">
+      <h2>What the tool can get wrong</h2>
+      <ul>
+        <li>
+          <b>Old photos shown as hidden.</b> A panorama counts as clickable when Google's nearest panorama to
+          its position lies within 10 m. An old photo that is further than that from every newer one, and that
+          Google does not list under "See more dates", shows up as "Blue line, not clickable".
+        </li>
+        <li>
+          <b>Hidden panoramas missed at junctions.</b> For the same reason, the first metres of a hidden side
+          track, where it meets an ordinary road, count as ordinary.
+        </li>
+        <li>
+          <b>Listed or not.</b> Google's list of a tile leaves out some panoramas of a stretch it lists others
+          of. So a "Direct link only" panorama within about 100 m of a "Listed only" one is filed as listed
+          too.
+        </li>
+        <li><b>Not every panorama is checked</b>, only one per square of "Check one panorama every … m".</li>
+        <li>
+          <b>A scan cannot see what nothing points to.</b> A group that no list has and no panorama in the
+          area names is only found from one of its links.
+        </li>
+        <li>
+          <b>It may stop working.</b> Google does not document the addresses this tool asks, and can change
+          them at any time. When that happens, searches end with "could not be checked" or find nothing.
+        </li>
+      </ul>
+      <p>
+        When a finding matters to you, open it in Street View and try to reach it on Google Maps yourself.
+      </p>
+    </template>
     <!-- Three script blocks follow; the build fills them in and fingerprints them for the security policy: the
          libraries (Leaflet for the map, country-coder for a location's country), the framing check, and
          src/hidden-coverage/app.js -->

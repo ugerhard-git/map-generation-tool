@@ -198,6 +198,75 @@ const emptyTile = png(() => false);
   );
   ok(!/googleApiKey|maps\/api\/js/.test(html), "the page has no Google key and loads no Google script");
 
+  // ---------- help ----------
+  const help = await p.evaluate(() => {
+    const topics = [...document.querySelectorAll("template[id^=help-]")].map(t => t.id.slice(5));
+    const asked = [
+      ...[...document.querySelectorAll("button.help")].map(b => b.dataset.help),
+      ...topics.flatMap(t =>
+        [...document.getElementById("help-" + t).content.querySelectorAll("[data-help-link]")].map(
+          b => b.dataset.helpLink,
+        ),
+      ),
+      "how",
+      "limits",
+    ];
+    return {
+      missing: asked.filter(a => !topics.includes(a)),
+      unused: topics.filter(t => !asked.includes(t)),
+      unlabelled: [...document.querySelectorAll("button.help")].filter(b => !b.getAttribute("aria-label"))
+        .length,
+      // every number field under Settings has a "?" of its own
+      settings: Object.keys(SETTINGS).every(name =>
+        document.querySelector(`button.help[data-help="${name}"]`),
+      ),
+      // the limits the help texts name are the real ones
+      numbers: Object.entries(SETTINGS).every(([name, s]) => {
+        const text = document.getElementById("help-" + name).content.textContent.replace(/,/g, "");
+        return (
+          text.includes(String(s.default)) && text.includes(String(s.min)) && text.includes(String(s.max))
+        );
+      }),
+      buttons: document.querySelectorAll("button.help").length,
+    };
+  });
+  ok(
+    help.missing.length === 0 && help.unused.length === 0 && help.unlabelled === 0 && help.buttons === 9,
+    "every help button and link has its text, every text is reached, every button is named: " +
+      JSON.stringify(help),
+  );
+  ok(help.settings && help.numbers, "each setting has a help text that names its default and its limits");
+  await p.click("#howBtn");
+  ok(
+    (await p.isVisible("#help")) && (await p.textContent("#helpTitle")) === "How Hidden coverage works",
+    '"How it works" opens the overview',
+  );
+  await p.click('#helpBody [data-help-link="kinds"]');
+  ok(
+    (await p.textContent("#helpTitle")) === "The kinds of findings" &&
+      (await p.$$eval("#helpBody dt", d => d.map(x => x.textContent).join("|"))) ===
+        (await p.evaluate(() =>
+          Object.values(KINDS)
+            .map(k => k.name)
+            .join("|"),
+        )),
+    "a link in the help opens another text; the kinds explained are the kinds listed",
+  );
+  await p.keyboard.press("Escape");
+  ok(await p.isHidden("#help"), "Escape closes the help");
+  await p.click('button.help[data-help="spacing"]');
+  const helpTitle = await p.textContent("#helpTitle");
+  await p.click("#helpOk");
+  ok(
+    /Check one panorama every/.test(helpTitle) &&
+      (await p.isHidden("#help")) &&
+      (await p.evaluate(() => document.activeElement.dataset.help)) === "spacing",
+    'a "?" opens its text, and OK gives the focus back to it',
+  );
+  await p.click("#limitsBtn");
+  await p.screenshot({ path: path.join(__dirname, "../dist/screens/hidden-coverage-help.png") });
+  await p.click("#helpX");
+
   // ---------- the parts that only compute ----------
   const pure = await p.evaluate(sample => {
     const read = readPano(sample);

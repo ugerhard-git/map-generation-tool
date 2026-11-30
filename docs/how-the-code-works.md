@@ -100,7 +100,8 @@ Tests: `tests/distribution.js`.
 - **Checking links** (`checkLinks`, `idsFromText`): each id is checked, and the search goes on from hidden panoramas only, up to "Panoramas to check around each link" per link.
 - **Not hidden:** an older photo of a place with a newer one (`newerExists`), as Google Maps shows it under "See more dates".
 - **Known limits:** a tile's list leaves out some panoramas of a stretch it lists others of, so `link` panoramas close to `listed` ones are filed as `listed` (`joinListedGroups`). A panorama counts as clickable when the nearest one lies within 10 m (`FIND_RADIUS`), so a hidden side track is missed where it meets a road, and an old photo more than 10 m from every newer one shows up as hidden. Only one panorama per cell is checked.
-- **Saved settings:** `hidden.spacing`, `hidden.maxTiles`, `hidden.parallel`, `hidden.islandLimit`, `hidden.view`.
+- **Help:** the same pattern as the other tools: a "?" button (`data-help="x"`) opens the text of `<template id="help-x">` of `page.html` in the help dialog, and a button with `data-help-link` inside a text opens another. "How it works" and "What it can get wrong" under the title open the overview and the limits. The dialog's code (`openDialog`, `closeDialog`, `openHelp`) is copied from `src/shared/dialogs.js` and `more-options.js`, which the page cannot use whole. Every step and setting has a help text; when a setting's default or limits change, change its text too (`tests/hidden.js` checks that the numbers match, and that the kinds explained are the kinds in `KINDS`).
+- **Saved settings:** `hidden.spacing`, `hidden.maxTiles`, `hidden.parallel`, `hidden.islandLimit`, `hidden.around`, `hidden.view`.
 
 Tests: `tests/hidden.js`, with a made-up world in one map tile.
 

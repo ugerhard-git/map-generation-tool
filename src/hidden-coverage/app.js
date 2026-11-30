@@ -534,6 +534,69 @@ async function blueLineAt(lat, lng) {
   return false;
 }
 
+/* ---------- help and dialogs ---------- */
+/* The help dialog, as in the other tools; copied from src/shared/dialogs.js and more-options.js, which
+   this page cannot use whole (they also hold the welcome, the history and "More options").
+   Opens a dialog (an element with class "dialog" around a "dialog-box"). While it is open, Escape and a
+   click outside the box close it, and Tab keeps the keyboard inside the box. When it closes, the focus
+   goes back to where it was. */
+let openDialogEl = null,
+  dialogBack = null;
+function openDialog(id) {
+  if (openDialogEl) closeDialog();
+  dialogBack = document.activeElement;
+  openDialogEl = $(id);
+  openDialogEl.hidden = false;
+  const box = openDialogEl.querySelector(".dialog-box");
+  box.focus({ preventScroll: true });
+  box.scrollTop = 0; // start reading at the top
+}
+function closeDialog() {
+  if (!openDialogEl) return;
+  openDialogEl.hidden = true;
+  openDialogEl = null;
+  if (dialogBack && dialogBack.focus && dialogBack !== document.body) dialogBack.focus();
+}
+document.addEventListener("click", e => {
+  if (openDialogEl && e.target === openDialogEl) closeDialog(); // a click outside the box
+});
+document.addEventListener("keydown", e => {
+  if (!openDialogEl) return;
+  if (e.key === "Escape") closeDialog();
+  if (e.key === "Tab") {
+    // keep the keyboard inside the box: cycle through what can take the focus there
+    const f = [...openDialogEl.querySelectorAll("button, input, select, textarea, a[href]")].filter(
+      x => !x.disabled && !x.hidden && x.offsetParent !== null,
+    );
+    if (!f.length) return;
+    const i = f.indexOf(document.activeElement);
+    e.preventDefault();
+    f[(i + (e.shiftKey ? f.length - 1 : 1) + f.length) % f.length].focus();
+  }
+});
+$("helpX").onclick = closeDialog;
+$("helpOk").onclick = closeDialog;
+// A "?" button opens its text in the help dialog; so do the two links under the title.
+for (const btn of document.querySelectorAll("button.help")) btn.onclick = () => openHelp(btn.dataset.help);
+$("howBtn").onclick = () => openHelp("how");
+$("limitsBtn").onclick = () => openHelp("limits");
+/* Opens the help dialog with the text of <template id="help-…">: its first heading is the title. A
+   button in it with data-help-link="…" opens another help text in its place. */
+function openHelp(topic) {
+  const t = document.getElementById("help-" + topic);
+  if (!(t instanceof HTMLTemplateElement)) return;
+  const body = t.content.cloneNode(true);
+  const title = body.querySelector("h2");
+  $("helpTitle").textContent = title ? title.textContent : "Help";
+  if (title) title.remove();
+  $("helpBody").replaceChildren(body);
+  for (const link of $("helpBody").querySelectorAll("[data-help-link]"))
+    link.onclick = () => openHelp(link.dataset.helpLink);
+  // (from a link inside the help, the dialog stays open, at the top of the new text)
+  if (openDialogEl === $("help")) $("helpBody").closest(".dialog-box").scrollTop = 0;
+  else openDialog("help");
+}
+
 /* ---------- settings ---------- */
 const setting = name => cleanSetting(name, $(name).value);
 for (const name of Object.keys(SETTINGS)) {
@@ -915,7 +978,9 @@ function updateAreaHint() {
   $("areaHint").textContent =
     n <= most
       ? `The area shown is ${fmt(n)} map ${n === 1 ? "tile" : "tiles"}.`
-      : `Zoom in to scan: the area shown is ${fmt(n)} map tiles, more than the ${fmt(most)} allowed (see Settings).`;
+      : n > 100 * most
+        ? `Zoom in to scan: the area shown is far larger than the ${fmt(most)} map tiles allowed (see Settings).`
+        : `Zoom in to scan: the area shown is ${fmt(n)} map tiles, more than the ${fmt(most)} allowed (see Settings).`;
   $("scan").title = n <= most ? "" : "Zoom in first: the area shown is too large";
   paint();
 }

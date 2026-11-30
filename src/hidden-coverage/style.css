@@ -95,3 +95,38 @@
   margin: 4px 0 0;
   color: var(--muted);
 }
+
+/* ---------- help ---------- */
+/* The "?" next to a step's heading: the size of those next to labels, not of the heading. */
+.step h2 .help {
+  margin-left: 6px;
+  vertical-align: 0.15em;
+}
+/* A hint with a "?" after it, in one row. */
+.labelrow .hint {
+  margin: 0;
+}
+#stepFound .labelrow {
+  margin-bottom: 6px;
+}
+/* The help texts of this page are longer than the other tools': headings and lists inside them. */
+#helpBody h3 {
+  font-size: 1rem;
+  font-weight: 800;
+  margin: 18px 0 4px;
+}
+#helpBody ul,
+#helpBody ol {
+  margin: 6px 0;
+  padding-left: 22px;
+}
+#helpBody li {
+  margin: 4px 0;
+}
+.help-kinds dt {
+  font-weight: 800;
+  margin-top: 12px;
+}
+.help-kinds dd {
+  margin: 2px 0 0;
+}
