@@ -22,6 +22,7 @@ const pageGlobals = {
   COUNTRY_FACTS: "readonly",
   PLACES: "readonly",
   COUNTRY_TAGS: "readonly",
+  ARTS: "readonly",
   LAND: "readonly",
   SETTLEMENTS: "readonly",
   LANDSCAPE: "readonly",

@@ -228,10 +228,15 @@ const emptyTile = png(() => false);
         );
       }),
       buttons: document.querySelectorAll("button.help").length,
+      limit: document.getElementById("help-links").content.textContent.includes(MAX_IDS.toLocaleString("en")),
     };
   });
   ok(
-    help.missing.length === 0 && help.unused.length === 0 && help.unlabelled === 0 && help.buttons === 9,
+    help.missing.length === 0 &&
+      help.unused.length === 0 &&
+      help.unlabelled === 0 &&
+      help.buttons === 10 &&
+      help.limit,
     "every help button and link has its text, every text is reached, every button is named: " +
       JSON.stringify(help),
   );
@@ -342,6 +347,58 @@ const emptyTile = png(() => false);
   ok(pure.settings.join() === "10,30,12", "settings are kept within their limits: " + pure.settings);
   ok(pure.distance === 111, "distances in metres");
 
+  // ---------- Google Arts & Culture: the list the build put in ----------
+  const arts = await p.evaluate(() => ({
+    places: ARTS_PLACES.length,
+    all: artsIds("").length,
+    options: [...document.getElementById("artsSince").options].map(o => o.textContent),
+    info: document.getElementById("artsInfo").textContent,
+    // made-up lists: months, newest first, and the places from a month on
+    months: (() => {
+      const keep = ARTS_PLACES.splice(0, ARTS_PLACES.length);
+      const id = n => (n + "_".repeat(22)).slice(0, 22);
+      ARTS_PLACES.push(
+        ["page0001", id("a"), "A", ""],
+        ["page0002", id("b"), "B", "2026-12-03"],
+        ["page0003", id("c"), "C", "2027-02-05"],
+      );
+      const months = artsMonths().join();
+      ARTS_PLACES.length = 0;
+      ARTS_PLACES.push(...keep);
+      return months;
+    })(),
+    since: artsIds("9999-01").length,
+    month: monthName("2026-12"),
+  }));
+  ok(
+    arts.places > 3000 &&
+      arts.all <= arts.places &&
+      arts.options[0] === `All (${arts.all.toLocaleString("en")})`,
+    "the Arts & Culture list is in the page: " + arts.options[0] + "; " + arts.info,
+  );
+  ok(
+    arts.months === "2027-02,2026-12" &&
+      arts.since === 0 &&
+      arts.month === "December 2026" &&
+      /^The list is from \d{4}-\d{2}-\d{2}\.$/.test(arts.info),
+    "places can be chosen by the month they were first seen",
+  );
+  await p.fill("#links", "");
+  await p.click("#artsAdd");
+  ok(
+    (await p.inputValue("#links")).split("\n").length === arts.all &&
+      /panoramas added to the field/.test(await p.textContent("#artsInfo")),
+    '"Add these panoramas" puts the list into the field',
+  );
+  await p.click("#artsAdd");
+  ok((await p.inputValue("#links")).split("\n").length === arts.all, "adding twice adds nothing twice");
+  await p.fill("#links", "");
+  // one panorama of the made-up world gets a page, as if it were in the list
+  await p.evaluate(
+    id => artsByPano.set(id, ["artspage01", id, "Museum <b>of</b> Lines", ""]),
+    WORLD.lineOne.id,
+  );
+
   // ---------- step 1: scanning an area ----------
   const middle = at(128, 128);
   await p.fill("#goTo", `${middle.lat}, ${middle.lng}`);
@@ -405,6 +462,23 @@ const emptyTile = png(() => false);
       `https://www.google.com/maps/@?api=1&map_action=pano&pano=${WORLD.listedOnly.id}&heading=90`,
     "the popup links to the panorama by its id",
   );
+  await p.evaluate(() => map.closePopup());
+  await p.waitForFunction(() => document.querySelectorAll(".leaflet-popup").length === 0);
+  await p.evaluate(
+    id =>
+      layers.line
+        .getLayers()
+        .find(l => l.getPopup().getContent().textContent.includes(id))
+        .openPopup(),
+    WORLD.lineOne.id,
+  );
+  ok(
+    (await p.textContent(".leaflet-popup .pop")).includes("Arts & Culture: Museum <b>of</b> Lines") &&
+      (await p.$(".leaflet-popup .pop b b")) === null &&
+      (await p.getAttribute(".leaflet-popup a.arts", "href")) ===
+        "https://artsandculture.google.com/streetview/artspage01",
+    "a finding from the Arts & Culture list shows its page's title as text, and a link to the page",
+  );
   await p.screenshot({ path: path.join(__dirname, "../dist/screens/hidden-coverage.png") });
 
   // ---------- the map file ----------
@@ -415,7 +489,7 @@ const emptyTile = png(() => false);
     d.suggestedFilename() === "hidden-coverage.json" &&
       file.customCoordinates.length === 5 &&
       line.countryCode === "GH" &&
-      line.extra.tags.join("|") === "Blue line, not clickable|2014|Source: scout",
+      line.extra.tags.join("|") === "Blue line, not clickable|2014|Source: scout|Arts & Culture",
     "the map file holds the panoramas with their kind, year and source as tags: " + JSON.stringify(line),
   );
   await p.uncheck("#kinds li:nth-child(3) input");

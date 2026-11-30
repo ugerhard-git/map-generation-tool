@@ -90,6 +90,25 @@
             <input type="file" id="mapFile" accept=".json,application/json" class="visually-hidden" />
             <span class="hint" id="mapFileInfo" role="status"></span>
           </p>
+          <!-- The panoramas of Google Arts & Culture, from the build's data (app.js: step 2) -->
+          <div class="field">
+            <div class="labelrow">
+              <label for="artsSince">Google Arts &amp; Culture</label>
+              <button
+                type="button"
+                class="help"
+                data-help="arts"
+                aria-label="Help: Google Arts &amp; Culture"
+              >
+                ?
+              </button>
+            </div>
+            <p class="file-row">
+              <select id="artsSince"></select>
+              <button type="button" class="btn" id="artsAdd">Add these panoramas</button>
+            </p>
+            <p class="hint" id="artsInfo" role="status"></p>
+          </div>
           <div class="checkrow">
             <label class="check"
               ><input type="checkbox" id="around" /><span
@@ -395,7 +414,41 @@
         search can take very long.
         <button type="button" class="linkbtn" data-help-link="around">What that option does</button>
       </p>
-      <p>Up to 5,000 panoramas are checked at a time.</p>
+      <h3>Google Arts &amp; Culture</h3>
+      <p>
+        "Add these panoramas" adds the panoramas of Google Arts &amp; Culture's Street View pages from a list
+        that comes with the tool.
+        <button type="button" class="linkbtn" data-help-link="arts">More about that list</button>
+      </p>
+      <p>Up to 20,000 panoramas are checked at a time.</p>
+    </template>
+    <template id="help-arts">
+      <h2>Google Arts &amp; Culture</h2>
+      <p>
+        Google Arts &amp; Culture (artsandculture.google.com) shows museums, monuments and trails in Street
+        View. Many of these panoramas are on Google Maps like any other, but about one in eleven cannot be
+        clicked there, and each of those is usually the way into a whole group of hidden panoramas.
+      </p>
+      <p>
+        The tool comes with a list of every Street View page of Arts &amp; Culture and its panorama, collected
+        from the site once a month. "Add these panoramas" puts them into the field; "Check these panoramas"
+        then sorts them into their kinds, as for any other panorama.
+      </p>
+      <h3>All, or only what is new</h3>
+      <p>
+        The list remembers when each page was first seen. Choose "All" to check everything (several thousand
+        panoramas, which takes a few minutes), or "Added since …" to check only pages that appeared from that
+        month on. Whether a panorama is hidden can change, so an old page is worth checking again now and
+        then.
+      </p>
+      <h3>In the results</h3>
+      <p>
+        A finding from this list shows the page's title and a link to its Arts &amp; Culture page, and gets
+        the tag "Arts &amp; Culture" in the map file. With "Also check the hidden panoramas next to each"
+        ticked, the rest of each hidden group is found too; those panoramas have no page of their own.
+        <button type="button" class="linkbtn" data-help-link="around">What that option does</button>
+      </p>
+      <p>The line under the button says when the list was last brought up to date.</p>
     </template>
     <template id="help-around">
       <h2>Also check the hidden panoramas next to each</h2>
@@ -548,6 +601,9 @@
       /*COUNTRY_CODER_JS*/
     </script>
     <script>
+      /* The Street View panoramas of Google Arts & Culture: { updated, places: [[page id, panorama id,
+         title, date added]] }, collected from its sitemap by tools/arts-and-culture.js, monthly. */
+      const ARTS = /*ARTS*/;
       /* Inside another site's frame, show only a link to open the app on its own, so nobody can lay a fake
          page over it and trick clicks (the security policy in the page itself cannot forbid framing). */
       let FRAMED = false;

@@ -1,0 +1,127 @@
+# Once a month, looks through the sitemap of Google Arts & Culture (https://artsandculture.google.com) for
+# new or removed Street View pages. If any changed, it runs the same checks as for any pull request on the
+# new src/data/arts-and-culture.json, then updates it on the branch "arts-and-culture-update" and opens a
+# pull request for the owner to review (or updates the one still open). Two jobs, for safety, as in the
+# Vali update: "check" runs the packages and tests and gets no write access; "propose" can push and open
+# pull requests, but runs only this repository's own tools/arts-and-culture.js, git and gh, so no outside
+# code ever sees its token. It reads the site again, as the site has no fixed version to name; the tool
+# checks everything it writes, and the Tests workflow runs on the branch. If nothing changed, nothing
+# happens. If the site cannot be read as expected, the tool stops, the run fails and GitHub sends a
+# notification. Start it by hand under Actions → Update Arts & Culture data → Run workflow.
+name: Update Arts & Culture data
+
+on:
+  schedule:
+    - cron: "43 5 5 * *" # the 5th of every month, 05:43 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arts-and-culture-update
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.collect.outputs.changed }}
+    steps:
+      # Actions are pinned to exact commits, so a changed tag upstream cannot change what runs here.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Read the site
+        id: collect
+        run: |
+          node tools/arts-and-culture.js
+          if git diff --quiet -- src/data/arts-and-culture.json; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check, as for every pull request
+        if: steps.collect.outputs.changed == 'true'
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium
+          npm run format:check
+          npm run lint
+          npm run build
+          npm test
+
+  propose:
+    needs: check
+    if: needs.check.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write # push the branch arts-and-culture-update
+      pull-requests: write # open or update its pull request
+      actions: write # start the Tests workflow on that branch (see the last step)
+    env:
+      BRANCH: arts-and-culture-update
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: true # needed to push the branch
+      # No npm packages are installed in this job: tools/arts-and-culture.js needs only Node itself.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Read the site again
+        id: collect
+        run: |
+          node tools/arts-and-culture.js --summary "$RUNNER_TEMP/summary.md"
+          node tools/arts-and-culture.js --check src/data/arts-and-culture.json
+          # Only the generated file may change
+          test -z "$(git status --porcelain -- . ':!src/data/arts-and-culture.json')"
+          if git diff --quiet -- src/data/arts-and-culture.json; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Push the branch and open or update the pull request
+        if: steps.collect.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }} # only this step gets the token for gh
+        run: |
+          date=$(node -p 'require("./src/data/arts-and-culture.json").updated')
+          [[ "$date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo "unexpected date: $date"; exit 1; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git add src/data/arts-and-culture.json
+          git commit -m "Update the Arts & Culture data ($date)"
+          # The branch only ever holds this one generated change, so it is replaced each month.
+          git push --force origin "$BRANCH"
+          {
+            echo "The Street View pages of Google Arts & Culture changed. This updates \`src/data/arts-and-culture.json\`, made by \`tools/arts-and-culture.js\` from the site's sitemap on $date. Hidden coverage offers the added places under \"Added since …\"."
+            echo
+            echo "## What changed"
+            echo
+            cat "$RUNNER_TEMP/summary.md"
+            echo
+            echo "## Checks"
+            echo
+            echo "Formatting, lint, build and all tests passed on the data read in [the update run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). The site was read a second time for this pull request, so the file can differ by a page; the Tests workflow was started on this branch and checks the file as it is here."
+            echo
+            echo "After merging, open Hidden coverage and check that \"Google Arts & Culture\" offers the new month."
+          } > "$RUNNER_TEMP/body.md"
+          open=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')
+          if [ -n "$open" ]; then
+            gh pr edit "$open" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr create --base main --head "$BRANCH" --title "Update the Arts & Culture data" --body-file "$RUNNER_TEMP/body.md"
+          fi
+          # Runs started with the workflow's own token do not start other workflows, except when started
+          # by hand like this, so the required "test" check gets its run on this branch.
+          gh workflow run test.yml --ref "$BRANCH"

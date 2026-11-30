@@ -44,6 +44,10 @@
 // Shared state: `map` (Leaflet), `found` (the panoramas and spots found, by kind), `run` (the search going
 // on, or null) and `counts`.
 //
+// Google Arts & Culture: the build puts in `ARTS`, the Street View pages of artsandculture.google.com with
+// their panoramas (made monthly by tools/arts-and-culture.js). Step 2 can add them to the field, all or
+// only those first seen since a month; a finding from that list shows the page's title and a link to it.
+//
 // Saved in the browser (localStorage, "hidden." + name): `spacing`, `maxTiles`, `parallel`,
 // `islandLimit`, `around` (whether the panoramas next to a link are checked too) and `view` (where the
 // map was).
@@ -73,6 +77,8 @@
  * @property {string} [country]
  * @property {string} [place]
  * @property {number} [heading]
+ * @property {string} [artsPage]  the id of its Google Arts & Culture page, if it has one
+ * @property {string} [artsTitle] that page's title
  */
 
 /* ---------- constants ---------- */
@@ -93,7 +99,7 @@ const LINE_REACH = 8;
 const MAX_FAILURES_IN_A_ROW = 8;
 const PANO_ID = /^[A-Za-z0-9_-]{22}$/;
 /* The most panoramas checked from one text of links or one map file. */
-const MAX_IDS = 5000;
+const MAX_IDS = 20000;
 /* Larger map files are refused before reading. */
 const MAX_FILE_BYTES = 100 * 1000 * 1000;
 /* The settings, each with its default and limits. */
@@ -649,6 +655,9 @@ function shownArea() {
 /* Street View at a panorama, by its id: this opens hidden panoramas too. */
 const streetViewLink = f =>
   `https://www.google.com/maps/@?api=1&map_action=pano&pano=${encodeURIComponent(f.id)}&heading=${Math.round(f.heading || 0)}`;
+/* The Google Arts & Culture page of a panorama, by the page's id (the site's own links leave out the name
+   that search engines see before it). */
+const artsLink = page => `https://artsandculture.google.com/streetview/${encodeURIComponent(page)}`;
 /* Google Maps at a position, zoomed in, for a blue line without a panorama. */
 const mapsLink = f => `https://www.google.com/maps/@${f.lat.toFixed(6)},${f.lng.toFixed(6)},19z`;
 /* Draws a finding as a dot in its kind's colour, with a popup of what is known and a link. Built from
@@ -657,6 +666,7 @@ function drawFinding(f) {
   if (!map || !isLat(f.lat) || !isLng(f.lng)) return;
   const kind = KINDS[f.kind];
   const facts = [
+    f.artsTitle ? "Arts & Culture: " + f.artsTitle : "",
     f.place,
     f.date ? "Photo from " + f.date : "",
     f.source ? "Source: " + f.source : "",
@@ -672,6 +682,15 @@ function drawFinding(f) {
       { className: "sv", href: f.id ? streetViewLink(f) : mapsLink(f), target: "_blank", rel: "noopener" },
       f.id ? "Open in Street View" : "Open Google Maps here",
     ),
+    ...(f.artsPage
+      ? [
+          makeElement(
+            "a",
+            { className: "arts", href: artsLink(f.artsPage), target: "_blank", rel: "noopener" },
+            "Its Arts & Culture page",
+          ),
+        ]
+      : []),
   );
   L.circleMarker([f.lat, f.lng], {
     radius: 6,
@@ -683,6 +702,33 @@ function drawFinding(f) {
     .bindPopup(popup, { minWidth: 200 })
     .addTo(layers[f.kind]);
 }
+
+/* ---------- Google Arts & Culture ---------- */
+/* The list the build put in, checked like any outside data: each place is [page id, panorama id, title,
+   date added ("" for the first import)]. */
+const ARTS_PLACES = (Array.isArray(ARTS && ARTS.places) ? ARTS.places : []).filter(
+  place =>
+    Array.isArray(place) &&
+    /^[A-Za-z0-9_-]{6,40}$/.test(place[0]) &&
+    PANO_ID.test(place[1]) &&
+    typeof place[2] === "string" &&
+    (place[3] === "" || /^\d{4}-\d{2}-\d{2}$/.test(place[3])),
+);
+/* The first place of each panorama (some panoramas have a page in several collections). */
+const artsByPano = new Map();
+for (const place of ARTS_PLACES) if (!artsByPano.has(place[1])) artsByPano.set(place[1], place);
+/* The panorama ids of the places first seen in or after a month ("2026-12"), or of all for "". */
+const artsIds = since =>
+  [...artsByPano.values()].filter(place => !since || place[3].slice(0, 7) >= since).map(place => place[1]);
+/* The months in which places were first seen, newest first. */
+const artsMonths = () =>
+  [...new Set(ARTS_PLACES.map(place => place[3].slice(0, 7)).filter(Boolean))].sort().reverse();
+const monthName = month =>
+  new Date(month + "-01T00:00:00Z").toLocaleDateString("en", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
 
 /* ---------- results ---------- */
 /** What was found so far, by kind. @type {Record<string, Finding[]>} */
@@ -719,8 +765,10 @@ function renderKinds() {
   );
 }
 renderKinds();
-/* Adds a finding to the results and the map. */
+/* Adds a finding to the results and the map; one from the Arts & Culture list gets its page there. */
 function addFinding(f) {
+  const arts = f.id && artsByPano.get(f.id);
+  if (arts) Object.assign(f, { artsPage: arts[0], artsTitle: arts[2] });
   found[f.kind].push(f);
   drawFinding(f);
 }
@@ -731,9 +779,12 @@ const exported = () =>
     .flatMap(kind => found[kind]);
 /* The tags of a panorama in the map file: its kind, the year of the photo and Google's source word. */
 const tagsFor = f =>
-  [KINDS[f.kind].name, f.date ? f.date.slice(0, 4) : "", f.source ? "Source: " + f.source : ""].filter(
-    Boolean,
-  );
+  [
+    KINDS[f.kind].name,
+    f.date ? f.date.slice(0, 4) : "",
+    f.source ? "Source: " + f.source : "",
+    f.artsPage ? "Arts & Culture" : "",
+  ].filter(Boolean);
 /* The country of a position, from the built-in borders, when Google gave none. */
 function countryAt(lat, lng) {
   try {
@@ -1074,6 +1125,30 @@ async function scan() {
 /* ---------- step 2: checking links ---------- */
 $("around").checked = store.get("around", true) !== false;
 $("around").addEventListener("change", () => store.set("around", $("around").checked));
+/* Google Arts & Culture: "All", then one choice per month in which places were first seen. */
+$("artsSince").replaceChildren(
+  makeElement("option", { value: "" }, `All (${fmt(artsIds("").length)})`),
+  ...artsMonths().map(month =>
+    makeElement(
+      "option",
+      { value: month },
+      `Added since ${monthName(month)} (${fmt(artsIds(month).length)})`,
+    ),
+  ),
+);
+$("artsInfo").textContent = ARTS_PLACES.length
+  ? `The list is from ${ARTS && typeof ARTS.updated === "string" ? ARTS.updated : "an unknown date"}.`
+  : "The list is empty.";
+$("artsAdd").disabled = !ARTS_PLACES.length;
+$("artsAdd").onclick = () => {
+  const ids = artsIds($("artsSince").value);
+  const field = $("links");
+  const have = new Set(field.value.split(/\s+/));
+  const fresh = ids.filter(id => !have.has(id));
+  if (fresh.length) field.value = (field.value.trim() ? field.value.trim() + "\n" : "") + fresh.join("\n");
+  $("artsInfo").textContent =
+    `${fmt(fresh.length)} ${fresh.length === 1 ? "panorama" : "panoramas"} added to the field.`;
+};
 /* A map file: the panorama ids of its locations are added to the field, one per line, so the visitor sees
    what will be checked. The file is read in the browser and never uploaded. */
 $("mapFile").addEventListener("change", async () => {

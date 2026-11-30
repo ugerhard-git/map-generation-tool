@@ -130,3 +130,15 @@
 .help-kinds dd {
   margin: 2px 0 0;
 }
+
+/* ---------- Google Arts & Culture ---------- */
+#artsSince {
+  flex: 1;
+  min-width: 0;
+}
+/* In a popup: the link to the Arts & Culture page, under the Street View button. */
+.leaflet-container .pop a.arts {
+  display: block;
+  text-align: center;
+  margin-top: 6px;
+}

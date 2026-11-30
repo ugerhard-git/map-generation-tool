@@ -424,10 +424,17 @@ buildPage(
 // Google's own, undocumented addresses directly instead of loading Google's script, so it needs no key:
 // the panoramas of a map tile from www.google.com, and a panorama's details, the nearest panorama and
 // the blue lines from maps.googleapis.com (the blue lines are also shown on the map, as pictures).
+// The Street View panoramas of Google Arts & Culture (src/data/arts-and-culture.json, made by
+// tools/arts-and-culture.js, which also checks it here, so a broken file stops the build): only the places
+// go into the page, each as [page id, panorama id, title, date added].
+const arts = require("../tools/arts-and-culture.js").checkData(
+  JSON.parse(fs.readFileSync(path.join(__dirname, "data/arts-and-culture.json"), "utf8")),
+  "arts-and-culture.json",
+);
 buildPage(
   path.join(__dirname, "hidden-coverage"),
   "hidden-coverage",
-  {},
+  { ARTS: asScript({ updated: arts.updated, places: arts.places }) },
   {
     search: false,
     connect: "https://maps.googleapis.com https://www.google.com",
