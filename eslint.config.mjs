@@ -65,8 +65,8 @@ const withSharedCode = {
   supportsAutofix: false,
 };
 
-// The pages' app code: the Map Generation Tool's, Unofficial's and Distribution's.
-const APPS = ["src/app.js", "src/unofficial/app.js", "src/distribution/app.js"];
+// The pages' app code: the Map Generation Tool's, Unofficial's, Distribution's and Hidden coverage's.
+const APPS = ["src/app.js", "src/unofficial/app.js", "src/distribution/app.js", "src/hidden-coverage/app.js"];
 
 // The tests run some code inside the pages (page.evaluate), where it uses app.js's top-level names.
 // Read those names from both pages' app code with the shared code, so this list never goes out of date.

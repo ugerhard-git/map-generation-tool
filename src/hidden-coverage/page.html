@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+  <!--
+    Hidden coverage (a prototype): the page's markup. The build (src/build.js) fills in the placeholders
+    (the styles, the app code, the libraries, the icons and the security policy) and turns this into the
+    single published file, dist/hidden-coverage/index.html. Sections are labelled with the same names as
+    in style.css and app.js. The page needs no Google key: it asks Google's own addresses directly.
+  -->
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Hidden coverage: official Street View that cannot be clicked on Google Maps</title>
+    <meta http-equiv="Content-Security-Policy" content="/*CSP*/" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <!-- Icons from src/icon.svg, built into the page as data: addresses (the build fills these in) -->
+    <link rel="icon" type="image/png" sizes="32x32" href="/*ICON_PNG*/" />
+    <link rel="icon" type="image/svg+xml" href="/*ICON_SVG*/" />
+    <link rel="apple-touch-icon" href="/*ICON_TOUCH*/" />
+    <style>
+      /*FONT_CSS*/
+      /*LEAFLET_CSS*/
+    </style>
+    <style>
+      /*APP_CSS*/
+    </style>
+  </head>
+  <body>
+    <!-- Shown instead of the app when another site puts this page in a frame (the check is in the scripts at the end) -->
+    <div class="framed" id="framed" hidden>
+      <p><b>This tool cannot be used inside another page.</b></p>
+      <p><a id="framedLink" href="./" target="_top" rel="noopener">Open it on its own</a></p>
+    </div>
+    <!-- The app: settings panel on the left, the map on the right (stacked on phones) -->
+    <div class="app">
+      <div class="panel">
+        <h1>Hidden coverage</h1>
+        <p class="lede">
+          Find official Street View panoramas that exist but cannot be clicked on Google Maps.
+        </p>
+        <p class="msg note prototype">
+          A prototype. It asks addresses of Google that are not documented, so it may stop working without
+          notice.
+        </p>
+
+        <!-- Step 1: scanning an area (app.js: step 1) -->
+        <section class="step" id="stepArea">
+          <h2><span class="n">1</span>Scan an area</h2>
+          <div class="field">
+            <label for="goTo">Go to</label>
+            <div class="go-row">
+              <input type="text" id="goTo" placeholder="34.0663, -118.6003 or a Google Maps link" />
+              <button type="button" class="btn" id="goToButton">Go</button>
+            </div>
+            <p class="hint">Or move and zoom the map. The blue lines are Google's.</p>
+          </div>
+          <p class="hint" id="areaHint" role="status"></p>
+          <button type="button" class="btn primary go" id="scan">Scan the area shown</button>
+        </section>
+
+        <!-- Step 2: checking links (app.js: step 2) -->
+        <section class="step" id="stepLinks">
+          <h2><span class="n">2</span>Or check panoramas you know</h2>
+          <div class="field">
+            <label for="links">Google Maps links or panorama ids, one per line</label>
+            <textarea id="links" rows="4" spellcheck="false"></textarea>
+            <p class="hint">
+              Short links (maps.app.goo.gl) cannot be read here: open them and copy the long address. A
+              map-making.app map file adds the panorama of each of its locations.
+            </p>
+          </div>
+          <p class="file-row">
+            <label class="btn file-btn" for="mapFile">Add the panoramas of a map file</label>
+            <input type="file" id="mapFile" accept=".json,application/json" class="visually-hidden" />
+            <span class="hint" id="mapFileInfo" role="status"></span>
+          </p>
+          <label class="check"
+            ><input type="checkbox" id="around" /><span
+              >Also check the hidden panoramas next to each</span
+            ></label
+          >
+          <button type="button" class="btn primary go" id="check">Check these panoramas</button>
+        </section>
+
+        <button type="button" class="btn stop" id="stop" hidden>Stop</button>
+        <div class="msg error" id="error" role="alert" hidden></div>
+
+        <!-- Step 3: what was found (app.js: results) -->
+        <section class="step" id="stepFound">
+          <h2><span class="n">3</span>What was found</h2>
+          <p class="hint">Tick what the map shows and the map file gets.</p>
+          <ul class="kinds" id="kinds"></ul>
+          <p class="hint" id="ordinary"></p>
+        </section>
+
+        <!-- Settings (app.js: settings) -->
+        <section class="step" id="stepSettings">
+          <h2><span class="n">4</span>Settings</h2>
+          <div class="field">
+            <label for="spacing">Check one panorama every</label>
+            <input type="number" id="spacing" min="10" max="200" step="5" /> <span class="unit">m</span>
+            <p class="hint">Smaller finds more and takes longer.</p>
+          </div>
+          <div class="field">
+            <label for="maxTiles">Largest area to scan</label>
+            <input type="number" id="maxTiles" min="1" max="5000" step="1" />
+            <span class="unit">map tiles (each about 300 m wide)</span>
+          </div>
+          <div class="field">
+            <label for="parallel">Requests to Google at the same time</label>
+            <input type="number" id="parallel" min="1" max="12" step="1" />
+          </div>
+          <div class="field">
+            <label for="islandLimit">Panoramas to check around each link</label>
+            <input type="number" id="islandLimit" min="1" max="5000" step="1" />
+          </div>
+        </section>
+      </div>
+
+      <!--SHARED stage.html-->
+    </div>
+    <!-- Three script blocks follow; the build fills them in and fingerprints them for the security policy: the
+         libraries (Leaflet for the map, country-coder for a location's country), the framing check, and
+         src/hidden-coverage/app.js -->
+    <script>
+      /*LEAFLET_JS*/
+      /*COUNTRY_CODER_JS*/
+    </script>
+    <script>
+      /* Inside another site's frame, show only a link to open the app on its own, so nobody can lay a fake
+         page over it and trick clicks (the security policy in the page itself cannot forbid framing). */
+      let FRAMED = false;
+      try {
+        FRAMED = window.top !== window.self;
+      } catch {
+        FRAMED = true;
+      }
+      if (FRAMED) {
+        document.querySelector(".app").hidden = true;
+        document.getElementById("framed").hidden = false;
+        document.getElementById("framedLink").href = location.href.split("#")[0];
+      }
+    </script>
+    <script>
+      /*APP_JS*/
+    </script>
+  </body>
+</html>
