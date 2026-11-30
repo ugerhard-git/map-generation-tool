@@ -10,6 +10,8 @@ const PAGE = SITE + "index.nokey.html";
 const UNOFFICIAL = SITE + "unofficial/index.nokey.html";
 // The third tool, Distribution, at distribution/ (src/distribution/).
 const DISTRIBUTION = SITE + "distribution/index.nokey.html";
+// The fourth tool, Hidden coverage (a prototype), at hidden-coverage/ (src/hidden-coverage/).
+const HIDDEN_COVERAGE = SITE + "hidden-coverage/index.nokey.html";
 // SITE_BUILD=split runs the tests against the split build (dist/split/: scripts and styles in files of
 // their own, see src/build.js) instead of the one-file pages.
 const SPLIT = process.env.SITE_BUILD === "split";
@@ -25,4 +27,14 @@ function serveSite(route) {
   return route.fulfill({ path: file });
 }
 
-module.exports = { SITE, PAGE, UNOFFICIAL, DISTRIBUTION, isSite, serveSite, SPLIT, DIST: dist };
+module.exports = {
+  SITE,
+  PAGE,
+  UNOFFICIAL,
+  DISTRIBUTION,
+  HIDDEN_COVERAGE,
+  isSite,
+  serveSite,
+  SPLIT,
+  DIST: dist,
+};

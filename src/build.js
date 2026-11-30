@@ -1,7 +1,8 @@
 // Builds the three published pages from the files in src/: the Map Generation Tool (dist/index.html, from
 // src/page.html, src/style.css and src/app.js), Unofficial (dist/unofficial/index.html, from the same
-// files in src/unofficial/) and Distribution (dist/distribution/index.html, from src/distribution/; it has
-// no map and no Google, see buildPage). Each page's files get the shared parts from src/shared/ put in (see
+// files in src/unofficial/), Distribution (dist/distribution/index.html, from src/distribution/; it has
+// no map and no Google, see buildPage) and Hidden coverage (dist/hidden-coverage/index.html, from
+// src/hidden-coverage/; a map, but none of the search data, see buildPage). Each page's files get the shared parts from src/shared/ put in (see
 // src/assemble.js). Then the placeholders in the page (such as /*APP_JS*/) are filled with the styles, the
 // app code, the data, Leaflet, country-coder, the land map, the font and the icon, and the scripts are
 // fingerprinted for the Content Security Policy. The Google key comes from the GOOGLE_API_KEY environment
@@ -195,8 +196,9 @@ function asset(name, ext, text) {
 }
 /* Turns a finished one-file page (tpl, with its policy and placeholders filled in) into the split page
    for dist/split/<out>/: its three script blocks and two style blocks become files under assets/. A page
-   without the map (map false: Distribution) has no Leaflet, land map or Google. */
-function splitPage(tpl, dir, out, appJs, where, map) {
+   without the map (map false: Distribution) has no Leaflet; one without the search (search false:
+   Distribution and Hidden coverage) has no land map and no Google script. */
+function splitPage(tpl, dir, out, appJs, where, map, search) {
   const up = out ? "../".repeat(out.split("/").length) : "";
   const scriptTag = a => `<script src="${up}${a.href}" integrity="${a.integrity}"></script>`;
   const styleTag = a => `<link rel="stylesheet" href="${up}${a.href}" integrity="${a.integrity}" />`;
@@ -207,15 +209,15 @@ function splitPage(tpl, dir, out, appJs, where, map) {
   const leaflet = map ? asset("leaflet", "js", leafletJs) : null,
     coder = asset("country-coder", "js", countryCoderJs);
   // 2. the data and the framing check: the land map, the same for both map pages, in a file of its own
-  const landLine = map ? `const LAND = ${JSON.stringify({ per: land.per, runs: land.runs })};` : "";
-  if (map && blocks[1].split(landLine).length !== 2)
+  const landLine = search ? `const LAND = ${JSON.stringify({ per: land.per, runs: land.runs })};` : "";
+  if (search && blocks[1].split(landLine).length !== 2)
     throw new Error(`split build: the land map not found in ${where}`);
-  const landFile = map ? asset("land", "js", landLine + "\n") : null;
+  const landFile = search ? asset("land", "js", landLine + "\n") : null;
   // 2 and 3. this tool's data, the framing check and its app code, in one file and in that order
   const tool = asset(
     out ? out.replace(/\//g, "-") : "mapgen",
     "js",
-    (map ? blocks[1].replace(landLine, "") : blocks[1]) + "\n" + appJs,
+    (search ? blocks[1].replace(landLine, "") : blocks[1]) + "\n" + appJs,
   );
   // The styles: what both share (the font, Leaflet's, src/shared/style.css), then the tool's own, if any
   const shared = asset("shared", "css", fontCss + "\n" + leafletCss + "\n" + sharedStyles);
@@ -234,7 +236,7 @@ function splitPage(tpl, dir, out, appJs, where, map) {
   page = page.replace(/<script>([\s\S]*?)<\/script>/g, () => {
     i++;
     if (i === 1) return map ? scriptTag(leaflet) + "\n    " + scriptTag(coder) : scriptTag(coder);
-    if (i === 2) return map ? scriptTag(landFile) + "\n    " + scriptTag(tool) : scriptTag(tool);
+    if (i === 2) return search ? scriptTag(landFile) + "\n    " + scriptTag(tool) : scriptTag(tool);
     return "";
   });
   const styles = page.match(/<style>[\s\S]*?<\/style>\s*<style>[\s\S]*?<\/style>/);
@@ -243,7 +245,7 @@ function splitPage(tpl, dir, out, appJs, where, map) {
   // The policy: scripts and style sheets from this server; the rest as in the one-file page.
   page = page.replace(
     /script-src [^;]*;/,
-    map ? `script-src 'self' https://maps.googleapis.com https://*.gstatic.com;` : "script-src 'self';",
+    search ? `script-src 'self' https://maps.googleapis.com https://*.gstatic.com;` : "script-src 'self';",
   );
   page = page.replace(/style-src [^;]*;/, "style-src 'self' 'unsafe-inline';");
   if (/<script>|<style>/.test(page)) throw new Error(`split build: inline code left in ${where}`);
@@ -263,7 +265,11 @@ function splitPage(tpl, dir, out, appJs, where, map) {
 // Builds one page from the page.html, style.css and app.js in folder `dir` into dist/<out>/, with the
 // data placeholders in `data` (name: script text) on top of what every page gets. A page with `map: false`
 // (Distribution) gets no Leaflet, no land map and no Google: its policy allows no outside host at all.
-function buildPage(dir, out, data, { map = true } = {}) {
+// A page with `search: false` and the map (Hidden coverage) gets Leaflet, but not what the searches of the
+// two map tools need (the land map, the settlement, landscape and terrain maps, Google's script); the
+// hosts it may fetch from are given in `connect`, and those it may show pictures from, besides the
+// OpenStreetMap tiles, in `images`.
+function buildPage(dir, out, data, { map = true, search = map, connect = "", images = "" } = {}) {
   let tpl = assemble(path.join(dir, "page.html")).code;
   const where = path.relative(__dirname, dir) || "src";
   // Fills in one placeholder. Each must appear exactly once in page.html: a second copy (in a comment,
@@ -285,11 +291,13 @@ function buildPage(dir, out, data, { map = true } = {}) {
   put("/*APP_JS*/", appJs);
   for (const [mark, text] of Object.entries(icons)) put(`/*${mark}*/`, text);
   for (const [mark, text] of Object.entries(data)) put(`/*${mark}*/`, text);
-  if (map) {
+  if (search) {
     put("/*LAND*/", JSON.stringify({ per: land.per, runs: land.runs }));
     put("/*SETTLEMENTS*/", settlementsFor(out));
     put("/*LANDSCAPE*/", tileMapFor("landscape", out));
     put("/*TERRAIN*/", tileMapFor("terrain", out));
+  }
+  if (map) {
     put("/*LEAFLET_JS*/", leafletJs);
     put("/*LEAFLET_CSS*/", leafletCss);
   }
@@ -308,15 +316,16 @@ function buildPage(dir, out, data, { map = true } = {}) {
   const google = "https://maps.googleapis.com https://*.gstatic.com";
   const csp = [
     "default-src 'none'",
-    map ? `script-src ${hashes.join(" ")} ${google}` : `script-src ${hashes.join(" ")}`,
+    search ? `script-src ${hashes.join(" ")} ${google}` : `script-src ${hashes.join(" ")}`,
     "style-src 'unsafe-inline'",
-    map ? "img-src https://tile.openstreetmap.org data:" : "img-src data:",
+    map ? `img-src https://tile.openstreetmap.org${images ? " " + images : ""} data:` : "img-src data:",
     "font-src data:",
     // Only Google's Street View service, and the settlement, landscape and terrain maps from the page's own site
     // ('self', the one exception, agreed with the owner in November 2026: the page fetches nothing else
     // from there, and checks each file's integrity). A feature that needs another service (an Overpass server, say)
     // adds its host here, in the same pull request. A page without the map talks to nobody.
-    map ? "connect-src 'self' https://maps.googleapis.com" : "connect-src 'none'",
+    // Hidden coverage names its own hosts (`connect`) and fetches nothing from the page's own site.
+    search ? "connect-src 'self' https://maps.googleapis.com" : `connect-src ${connect || "'none'"}`,
     "base-uri 'none'",
     "form-action 'none'",
     "object-src 'none'",
@@ -327,7 +336,7 @@ function buildPage(dir, out, data, { map = true } = {}) {
   if (left) throw new Error(`placeholder ${left[0]} in ${where}/page.html was not filled in`);
   const folder = path.join(dist, out);
   fs.mkdirSync(folder, { recursive: true });
-  splitPage(tpl, dir, out, appJs, where, map);
+  splitPage(tpl, dir, out, appJs, where, map, search);
   const withKey = tpl.replace(/("googleApiKey": )"[^"]*"/, (all, k) => k + JSON.stringify(key));
   fs.writeFileSync(path.join(folder, "index.html"), withKey);
   // Same page without a key, for the automated tests (they enter a key of their own).
@@ -338,7 +347,7 @@ function buildPage(dir, out, data, { map = true } = {}) {
     (withKey.length / 1024).toFixed(0) + " KB;",
     hashes.length,
     "script fingerprints;",
-    !map ? "no Google key needed" : key ? "site key included" : "no site key (visitors enter their own)",
+    !search ? "no Google key needed" : key ? "site key included" : "no site key (visitors enter their own)",
   );
 }
 
@@ -408,4 +417,20 @@ buildPage(
     COUNTRY_TAGS: asScript(tagsByCode),
   },
   { map: false },
+);
+
+// Hidden coverage, at hidden-coverage/ (a prototype, November 2026: not linked from the other tools):
+// finds official Street View panoramas that cannot be clicked on Google Maps. It has the map, but asks
+// Google's own, undocumented addresses directly instead of loading Google's script, so it needs no key:
+// the panoramas of a map tile from www.google.com, and a panorama's details, the nearest panorama and
+// the blue lines from maps.googleapis.com (the blue lines are also shown on the map, as pictures).
+buildPage(
+  path.join(__dirname, "hidden-coverage"),
+  "hidden-coverage",
+  {},
+  {
+    search: false,
+    connect: "https://maps.googleapis.com https://www.google.com",
+    images: "https://maps.googleapis.com",
+  },
 );

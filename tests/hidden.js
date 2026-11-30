@@ -1,0 +1,477 @@
+// Hidden coverage, the prototype (src/hidden-coverage/): scanning an area and checking links. Google's
+// undocumented addresses are simulated here from a small made-up world in one map tile: where panoramas
+// are, which of them a click finds, which a tile's list has, and where blue lines are drawn.
+const { chromium } = require("./pw.js");
+const { HIDDEN_COVERAGE, isSite, serveSite, DIST } = require("./site.js");
+const fs = require("fs"),
+  path = require("path"),
+  zlib = require("zlib");
+
+/* ---------- the made-up world ---------- */
+const ZOOM = 17,
+  SIZE = 256;
+// The tile just south-east of latitude 0, longitude 0: about 1.19 m per pixel.
+const TILE = { x: 2 ** (ZOOM - 1), y: 2 ** (ZOOM - 1) };
+/* The position of a pixel of the tile. */
+function at(px, py) {
+  const world = SIZE * 2 ** ZOOM;
+  const n = Math.PI * (1 - (2 * (TILE.y * SIZE + py)) / world);
+  return {
+    lat: (Math.atan(Math.sinh(n)) * 180) / Math.PI,
+    lng: ((TILE.x * SIZE + px) / world) * 360 - 180,
+  };
+}
+const id = name => (name + "_".repeat(22)).slice(0, 22);
+/* Each panorama: where it is (pixel of the tile), whether a click finds it, whether a blue line is drawn
+   at it, whether the tile's list has it, and which panoramas it names as next to it. */
+const WORLD = {
+  ordinary: { px: 50, py: 50, clickable: true, line: true, listed: true, next: ["lineOne"] },
+  listedOnly: {
+    px: 200,
+    py: 50,
+    listed: true,
+    next: ["besideListed"],
+    place: "<img src=x onerror=window.__hacked=1>",
+  },
+  // on the same stretch as "listedOnly", but left out of the list, as Google's lists do
+  besideListed: { px: 230, py: 50 },
+  lineOne: { px: 50, py: 150, line: true, next: ["lineTwo"], source: "scout", date: [2014, 11] },
+  lineTwo: { px: 50, py: 200, line: true, next: ["lineOne"] },
+  noLine: { px: 200, py: 150, clickable: true, listed: true },
+  // an older photo of the place of "ordinary": named by its newer photo's date, so not hidden
+  olderPhoto: { px: 120, py: 120, listed: true, date: [2012, 5], newer: "ordinary" },
+  // a group no list and no ordinary panorama names: only a link leads there
+  linkOne: { px: 200, py: 220, next: ["linkTwo"] },
+  linkTwo: { px: 240, py: 220, next: ["linkOne"] },
+};
+for (const [name, p] of Object.entries(WORLD)) Object.assign(p, { name, id: id(name) }, at(p.px, p.py));
+const byId = Object.fromEntries(Object.values(WORLD).map(p => [p.id, p]));
+/* A panorama as Google describes it: nested lists, the values at the positions the page reads. */
+function describe(p) {
+  const others = [p, ...(p.next || []).map(n => WORLD[n]), ...(p.newer ? [WORLD[p.newer]] : [])];
+  const msg = [];
+  msg[1] = [2, p.id];
+  msg[3] = [p.place ? [p.place, "en"] : null];
+  msg[5] = [[]];
+  msg[5][0][1] = [[null, null, p.lat, p.lng], [10], [90, 90, 0], null, "GH"];
+  msg[5][0][3] = [others.map(o => [[2, o.id], null, [[null, null, o.lat, o.lng]]])];
+  if (p.newer) msg[5][0][8] = [[others.length - 1, [2023, 4]]];
+  msg[6] = [];
+  msg[6][5] = [null, null, p.source || "launch"];
+  msg[6][7] = p.date || [2023, 4];
+  return msg;
+}
+const metres = (a, b) =>
+  111320 * Math.hypot(a.lat - b.lat, (a.lng - b.lng) * Math.cos((a.lat * Math.PI) / 180));
+
+/* A PNG picture of SIZE × SIZE pixels, transparent except where drawn(x, y) is true (opaque blue). */
+function png(drawn) {
+  const crcTable = Array.from({ length: 256 }, (x, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    let c = 0xffffffff;
+    for (const b of body) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8);
+    const out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE((c ^ 0xffffffff) >>> 0, body.length + 4);
+    return out;
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(SIZE, 0);
+  head.writeUInt32BE(SIZE, 4);
+  head.set([8, 6, 0, 0, 0], 8); // 8 bits per value, red green blue alpha
+  const rows = Buffer.alloc(SIZE * (SIZE * 4 + 1));
+  for (let y = 0; y < SIZE; y++)
+    for (let x = 0; x < SIZE; x++)
+      if (drawn(x, y)) rows.set([18, 158, 175, 255], y * (SIZE * 4 + 1) + 1 + x * 4);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", head),
+    chunk("IDAT", zlib.deflateSync(rows)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+// Blue lines: a few pixels around each panorama that has one, and a short piece with no panorama on it.
+const lineTile = png(
+  (x, y) =>
+    Object.values(WORLD).some(p => p.line && Math.abs(x - p.px) <= 2 && Math.abs(y - p.py) <= 2) ||
+    (y >= 29 && y <= 31 && x >= 126 && x <= 140),
+);
+const emptyTile = png(() => false);
+
+(async () => {
+  const b = await chromium.launch();
+  let fail = 0;
+  const ok = (c, m) => {
+    console.log((c ? "PASS " : "FAIL ") + m);
+    if (!c) fail++;
+  };
+  const ctx = await b.newContext({ viewport: { width: 1360, height: 860 }, acceptDownloads: true });
+  const p = await ctx.newPage();
+  const errors = [],
+    hosts = new Set();
+  let unanswered = "";
+  p.on("pageerror", e => errors.push(String(e)));
+  p.on("console", m => /Content Security/.test(m.text()) && errors.push(m.text()));
+  // Waits of a second or more (the pause before a request is tried again) are cut short.
+  await p.addInitScript(() => {
+    const st = window.setTimeout;
+    window.setTimeout = (f, ms, ...a) => st(f, ms >= 1000 && ms < 10000 ? 20 : ms, ...a);
+  });
+  const json = (r, data, lead = "") =>
+    r.fulfill({
+      contentType: "application/json",
+      headers: { "access-control-allow-origin": "*" },
+      body: lead + JSON.stringify(data),
+    });
+  await p.route("**/*", r => {
+    const u = r.request().url();
+    if (isSite(u)) return serveSite(r);
+    const url = new URL(u);
+    hosts.add(url.host);
+    if (r.request().method() === "OPTIONS")
+      return r.fulfill({
+        status: 204,
+        headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type" },
+      });
+    // the blue lines of a tile
+    if (url.host === "maps.googleapis.com" && url.pathname === "/maps/vt") {
+      const m = u.match(/!1i(\d+)!2i(\d+)!3i(\d+)/);
+      const ours = m && +m[1] === ZOOM && +m[2] === TILE.x && +m[3] === TILE.y;
+      return r.fulfill({
+        contentType: "image/png",
+        headers: { "access-control-allow-origin": "*" },
+        body: ours ? lineTile : emptyTile,
+      });
+    }
+    // the list of a tile
+    if (url.host === "www.google.com" && url.pathname === "/maps/photometa/ac/v1") {
+      const m = u.match(/!1i(\d+)!2i(\d+)!3i17/);
+      const ours = m && +m[1] === TILE.x && +m[2] === TILE.y;
+      const items = Object.values(WORLD)
+        .filter(q => ours && q.listed)
+        .map(q => [[[2, q.id], null, [[null, null, q.lat, q.lng]]]]);
+      // one entry that is not a panorama, as an answer may hold anything
+      return json(r, [null, [null, [...items, "nonsense", [[[2, "short"]]]]]], ")]}'\n");
+    }
+    if (url.host === "maps.googleapis.com" && url.pathname.endsWith("/GetMetadata")) {
+      const asked = JSON.parse(r.request().postData())[2][0][0][1];
+      if (asked === unanswered) return r.fulfill({ status: 500, body: "" });
+      // an id Google does not have: an answer without a position
+      return json(r, [[0], [byId[asked] ? describe(byId[asked]) : [[2], [2, asked]]]]);
+    }
+    if (url.host === "maps.googleapis.com" && url.pathname.endsWith("/SingleImageSearch")) {
+      const [[, , lat, lng], radius] = JSON.parse(r.request().postData())[1];
+      const near = Object.values(WORLD)
+        .filter(q => q.clickable && metres(q, { lat, lng }) <= radius)
+        .sort((x, y) => metres(x, { lat, lng }) - metres(y, { lat, lng }))[0];
+      return json(r, near ? [[0], describe(near)] : [[5, "generic", "Search returned no images."]]);
+    }
+    return r.fulfill({ status: 204, body: "" }); // map tiles
+  });
+  await p.goto(HIDDEN_COVERAGE);
+  await p.waitForFunction(() => map !== null);
+
+  // ---------- the page as a first visitor sees it ----------
+  ok(
+    (await p.isDisabled("#scan")) && /Zoom in to scan/.test(await p.textContent("#areaHint")),
+    "the whole world is too large to scan: the button is greyed out and says why",
+  );
+  ok(
+    (await p.isDisabled("#download")) && (await p.isHidden("#stop")) && (await p.isHidden("#error")),
+    "nothing found yet: no download, no Stop, no error",
+  );
+  ok((await p.$$("#kinds li")).length === 6, "six kinds are listed");
+  const html = fs.readFileSync(path.join(DIST, "hidden-coverage/index.nokey.html"), "utf8");
+  const policy = html.match(/Content-Security-Policy" content="([^"]*)"/)[1];
+  ok(
+    /connect-src https:\/\/maps\.googleapis\.com https:\/\/www\.google\.com;/.test(policy) &&
+      /img-src https:\/\/tile\.openstreetmap\.org https:\/\/maps\.googleapis\.com data:;/.test(policy) &&
+      /default-src 'none'/.test(policy) &&
+      !/unsafe-eval|\*\.googleapis/.test(policy),
+    "the policy allows only Google's two hosts and the map tiles",
+  );
+  ok(!/googleApiKey|maps\/api\/js/.test(html), "the page has no Google key and loads no Google script");
+
+  // ---------- the parts that only compute ----------
+  const pure = await p.evaluate(sample => {
+    const read = readPano(sample);
+    return {
+      ids: idsFromText(
+        [
+          "https://www.google.com/maps/@45.45,-109.63,3a,90y/data=!3m7!1e1!3m5!1skxPk7_vpQXHvj3_usR6sxg!2e0!6shttps:%2F%2Fx%3Fpanoid%3DkxPk7_vpQXHvj3_usR6sxg",
+          "https://www.google.com/maps/@?api=1&map_action=pano&pano=19yREjIk6klxS2FjeQ0_FQ&heading=3",
+          "https://artsandculture.google.com/streetview/x/abc?sv_lng=1&sv_lat=2&sv_pid=fF7fHmaJOXFkD-uJhwELbQ",
+          "  uoTK16wYziY9PlZvLLPNoQ  ",
+          "kxPk7_vpQXHvj3_usR6sxg",
+          "https://maps.app.goo.gl/taHH5HtJ24bXCwHx8",
+          "<script>",
+        ].join("\n"),
+      ),
+      positions: [
+        positionFromText("34.0663, -118.6003"),
+        positionFromText("https://www.google.com/maps/@12.5323803,99.9614733,7a,75y/data=x"),
+        positionFromText("https://www.google.com/maps/place/x/@1,2,3z/data=!3d45.5!4d-109.25"),
+        positionFromText("95, 10"),
+        positionFromText("somewhere"),
+      ],
+      kinds: [
+        kindOf({ clickable: true, line: true, listed: true }),
+        kindOf({ clickable: true, line: false, listed: false }),
+        kindOf({ clickable: false, line: true, listed: true }),
+        kindOf({ clickable: false, line: false, listed: true }),
+        kindOf({ clickable: false, line: false, listed: false }),
+      ].join(),
+      read,
+      hostile: [null, "x", [], [[], [2, {}]], [0, [2, "id"], 0, 0, 0, [[0, [[0, 0, 999, 5]]]]]].map(readPano),
+      list: readTileList({ 1: "no list" }).length + readTileList(null).length,
+      tile: tileAt(-0.0001, 0.0001),
+      tiles: tilesIn({ south: -0.004, west: 0.0001, north: -0.0001, east: 0.004 }).length,
+      settings: [cleanSetting("spacing", "5"), cleanSetting("spacing", "abc"), cleanSetting("parallel", 99)],
+      distance: Math.round(distance({ lat: 0, lng: 0 }, { lat: 0, lng: 0.001 })),
+    };
+  }, describe(WORLD.olderPhoto));
+  ok(
+    pure.ids.ids.join() ===
+      "kxPk7_vpQXHvj3_usR6sxg,19yREjIk6klxS2FjeQ0_FQ,fF7fHmaJOXFkD-uJhwELbQ,uoTK16wYziY9PlZvLLPNoQ" &&
+      pure.ids.unread === 2,
+    "ids are read from Google Maps links, Arts & Culture links and bare ids, once each: " +
+      JSON.stringify(pure.ids),
+  );
+  ok(
+    pure.positions[0].lat === 34.0663 &&
+      pure.positions[1].lng === 99.9614733 &&
+      pure.positions[2].lat === 45.5 &&
+      pure.positions[3] === null &&
+      pure.positions[4] === null,
+    "a position is read from coordinates and from links, and refused out of range",
+  );
+  ok(pure.kinds === "ordinary,noline,line,listed,link", "the three records give the kind: " + pure.kinds);
+  ok(
+    pure.read.id === WORLD.olderPhoto.id &&
+      pure.read.date === "2012-05" &&
+      pure.read.newerExists === true &&
+      pure.read.otherDates.join() === WORLD.ordinary.id &&
+      pure.read.neighbours.length === 0 &&
+      pure.read.country === "GH" &&
+      pure.read.source === "launch",
+    "a description is read: date, country, source, and another photo of the place is not a neighbour",
+  );
+  ok(
+    pure.hostile.every(x => x === null) && pure.list === 0,
+    "answers that are not what is expected give nothing",
+  );
+  ok(
+    pure.tile.x === TILE.x && pure.tile.y === TILE.y && pure.tiles === 4,
+    "tiles of a position and of an area",
+  );
+  ok(pure.settings.join() === "10,30,12", "settings are kept within their limits: " + pure.settings);
+  ok(pure.distance === 111, "distances in metres");
+
+  // ---------- step 1: scanning an area ----------
+  const middle = at(128, 128);
+  await p.fill("#goTo", `${middle.lat}, ${middle.lng}`);
+  await p.click("#goToButton");
+  await p.evaluate(() => map.setZoom(18, { animate: false }));
+  await p.waitForFunction(() => !document.getElementById("scan").disabled);
+  ok(
+    /The area shown is \d+ map tiles\./.test(await p.textContent("#areaHint")),
+    "zoomed in: the area can be scanned",
+  );
+  await p.click("#scan");
+  await p.waitForFunction(
+    () => run === null && /found so far/.test(document.getElementById("now").textContent),
+  );
+  const numbers = () =>
+    p.evaluate(() => Object.fromEntries(Object.keys(KINDS).map(k => [k, found[k].length])));
+  const afterScan = await numbers();
+  ok(
+    JSON.stringify(afterScan) ===
+      JSON.stringify({ listed: 2, link: 0, line: 2, noline: 1, ghost: 1, gone: 0 }),
+    "the scan files each panorama under its kind: " + JSON.stringify(afterScan),
+  );
+  ok(
+    (await p.evaluate(() =>
+      found.line
+        .map(f => f.id)
+        .sort()
+        .join(),
+    )) === [WORLD.lineOne.id, WORLD.lineTwo.id].sort().join(),
+    "panoramas no list has are found through the panoramas next to them",
+  );
+  ok(
+    (await p.evaluate(() => counts.checked + "," + counts.ordinary + "," + counts.failed)) === "7,2,0",
+    "an older photo of a place with a newer one counts as ordinary",
+  );
+  ok(
+    /4 hidden panoramas found so far\./.test(await p.textContent("#now")) &&
+      (await p.textContent("#count")) === "5" &&
+      (await p.textContent("#count-line")) === "2",
+    "the numbers are shown: " + (await p.textContent("#now")),
+  );
+  // Text from Google goes onto the page as text.
+  ok(
+    (await p.evaluate(() => found.listed.map(f => f.id).join())).includes(WORLD.besideListed.id),
+    "a hidden panorama beside a listed one is filed as listed too, though the list leaves it out",
+  );
+  await p.evaluate(() =>
+    layers.listed
+      .getLayers()
+      .find(l => l.getPopup().getContent().textContent.includes("<img"))
+      .openPopup(),
+  );
+  ok(
+    (await p.textContent(".leaflet-popup .pop")).includes("<img src=x") &&
+      (await p.$(".leaflet-popup img")) === null &&
+      (await p.evaluate(() => window.__hacked)) === undefined,
+    "a place name from Google is shown as text, never run",
+  );
+  ok(
+    (await p.getAttribute(".leaflet-popup a.sv", "href")) ===
+      `https://www.google.com/maps/@?api=1&map_action=pano&pano=${WORLD.listedOnly.id}&heading=90`,
+    "the popup links to the panorama by its id",
+  );
+  await p.screenshot({ path: path.join(__dirname, "../dist/screens/hidden-coverage.png") });
+
+  // ---------- the map file ----------
+  const [d] = await Promise.all([p.waitForEvent("download"), p.click("#download")]);
+  const file = JSON.parse(fs.readFileSync(await d.path(), "utf8"));
+  const line = file.customCoordinates.find(c => c.panoId === WORLD.lineOne.id);
+  ok(
+    d.suggestedFilename() === "hidden-coverage.json" &&
+      file.customCoordinates.length === 5 &&
+      line.countryCode === "GH" &&
+      line.extra.tags.join("|") === "Blue line, not clickable|2014|Source: scout",
+    "the map file holds the panoramas with their kind, year and source as tags: " + JSON.stringify(line),
+  );
+  await p.uncheck("#kinds li:nth-child(3) input");
+  ok(
+    (await p.textContent("#count")) === "3" &&
+      (await p.evaluate(() => JSON.parse(exportJson()).customCoordinates.length)) === 3 &&
+      (await p.evaluate(() => map.hasLayer(layers.line))) === false,
+    "an unticked kind is left off the map and out of the map file",
+  );
+  await p.check("#kinds li:nth-child(3) input");
+
+  // ---------- step 2: checking links ----------
+  await p.click("#clear");
+  ok((await p.textContent("#count")) === "0" && (await p.isDisabled("#clear")), "Clear empties the results");
+  unanswered = id("noAnswer");
+  await p.fill(
+    "#links",
+    [
+      `https://www.google.com/maps/@1,2,3a,75y/data=!3m7!1e1!3m5!1s${WORLD.linkOne.id}!2e0!7i13312!8i6656`,
+      id("deleted"),
+      unanswered,
+      "https://maps.app.goo.gl/7pwgAVRLKrpSJCba7",
+    ].join("\n"),
+  );
+  await p.click("#check");
+  await p.waitForFunction(
+    () => run === null && /found so far/.test(document.getElementById("now").textContent),
+  );
+  const afterLinks = await numbers();
+  ok(
+    afterLinks.link === 2 &&
+      afterLinks.gone === 1 &&
+      afterLinks.listed + afterLinks.line + afterLinks.noline === 0,
+    "a link uncovers its group, and a deleted panorama is reported: " + JSON.stringify(afterLinks),
+  );
+  ok(
+    (await p.evaluate(() => counts.failed)) === 1 &&
+      /1 could not be checked/.test(await p.textContent("#tally")),
+    "a request without an answer is counted, not read as a deleted panorama",
+  );
+  ok(
+    /1 line has no panorama id/.test(await p.textContent("#error")),
+    "a line without an id is named: " + (await p.textContent("#error")),
+  );
+  unanswered = "";
+
+  // A map file adds its panoramas; without "Also check … next to each", only those are checked.
+  await p.click("#clear");
+  await p.fill("#links", "");
+  await p.setInputFiles("#mapFile", {
+    name: "map.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(
+      JSON.stringify({
+        name: "x",
+        customCoordinates: [
+          { lat: 1, lng: 2, panoId: WORLD.linkOne.id },
+          { lat: 1, lng: 2, panoId: WORLD.linkOne.id },
+          { lat: 1, lng: 2, panoId: WORLD.ordinary.id },
+          { lat: 1, lng: 2, panoId: "CAoSLEFGMVFpcE1fa photosphere" },
+          { lat: 1, lng: 2 },
+        ],
+      }),
+    ),
+  });
+  await p.waitForFunction(() => document.getElementById("mapFileInfo").textContent !== "");
+  ok(
+    (await p.inputValue("#links")) === WORLD.linkOne.id + "\n" + WORLD.ordinary.id &&
+      /^2 panoramas added; 2 locations have no panorama id/.test(await p.textContent("#mapFileInfo")),
+    "a map file adds the panorama of each location, once: " + (await p.textContent("#mapFileInfo")),
+  );
+  await p.uncheck("#around");
+  await p.click("#check");
+  await p.waitForFunction(
+    () => run === null && /found so far/.test(document.getElementById("now").textContent),
+  );
+  ok(
+    (await p.evaluate(() => found.link.length + "," + counts.checked + "," + counts.ordinary)) === "1,2,1" &&
+      (await p.evaluate(() => localStorage.getItem("hidden.around"))) === "false",
+    "with the panoramas next to each switched off, only those given are checked",
+  );
+  await p.check("#around");
+  await p.setInputFiles("#mapFile", {
+    name: "x.json",
+    mimeType: "application/json",
+    buffer: Buffer.from("{}"),
+  });
+  await p.waitForFunction(() => !document.getElementById("error").hidden);
+  ok(/could not be read/.test(await p.textContent("#error")), "a file that is no map file is refused");
+
+  await p.fill("#links", "nothing here");
+  await p.click("#check");
+  ok(/No panorama id found/.test(await p.textContent("#error")), "text without any id starts nothing");
+
+  // ---------- saved settings ----------
+  await p.fill("#spacing", "5");
+  await p.dispatchEvent("#spacing", "change");
+  ok(
+    (await p.inputValue("#spacing")) === "10" &&
+      (await p.evaluate(() => localStorage.getItem("hidden.spacing"))) === "10",
+    "a setting out of range is corrected and saved",
+  );
+  await p.evaluate(() => {
+    // the map may still be moving to what the links led to, and would save its view over the test's
+    map.off("moveend");
+    localStorage.setItem("hidden.view", JSON.stringify({ lat: "<b>", lng: 1e9, zoom: {} }));
+    localStorage.setItem("hidden.parallel", JSON.stringify("<script>"));
+  });
+  await p.reload();
+  await p.waitForFunction(() => map !== null);
+  ok(
+    (await p.inputValue("#parallel")) === "4" &&
+      (await p.inputValue("#spacing")) === "10" &&
+      (await p.evaluate(() => map.getZoom())) === 2,
+    "tampered saved values fall back to the defaults; good ones are kept",
+  );
+
+  const allowed = ["tile.openstreetmap.org", "maps.googleapis.com", "www.google.com"];
+  ok(
+    [...hosts].every(h => allowed.includes(h)),
+    "the page talked only to the map tiles and Google's two hosts: " + [...hosts].join(", "),
+  );
+  ok(errors.length === 0, "no page errors or blocked requests " + errors.join(" | "));
+
+  await b.close();
+  console.log(fail ? `${fail} FAILED` : "ALL PASS");
+  process.exitCode = fail ? 1 : 0;
+})();
