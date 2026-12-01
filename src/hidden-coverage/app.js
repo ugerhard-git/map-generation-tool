@@ -49,7 +49,7 @@
 // only those first seen since a month; a finding from that list shows the page's title and a link to it.
 //
 // Saved in the browser (localStorage, "hidden." + name): `spacing`, `maxTiles`, `parallel`,
-// `islandLimit`, `around` (whether the panoramas next to a link are checked too) and `view` (where the
+// `islandLimit`, `pace` (the milliseconds a request took in the last searches, for the estimate), `around` (whether the panoramas next to a link are checked too) and `view` (where the
 // map was).
 
 /**
@@ -857,6 +857,7 @@ function paint() {
     ? `${fmt(counts.checked)} panoramas checked, ${fmt(counts.ordinary)} of them ordinary.`
     : "";
   $("tally").textContent = [
+    timeLeftText(),
     counts.tiles ? `${fmt(counts.tilesDone)} of ${fmt(counts.tiles)} map tiles` : "",
     counts.checked ? `${fmt(counts.checked)} panoramas checked` : "",
     counts.unofficial ? `${fmt(counts.unofficial)} not Google's own` : "",
@@ -981,7 +982,20 @@ function beginRun(mode, extra) {
   failuresInARow = 0;
   seenIds.clear();
   knownCells.clear();
-  run = { mode, spacing: setting("spacing"), offered: 0, done: 0, stopped: false, ...extra };
+  run = {
+    mode,
+    spacing: setting("spacing"),
+    offered: 0,
+    done: 0,
+    stopped: false,
+    // for the time left and the pace: when it began, the requests made before, the slots, the estimate
+    started: Date.now(),
+    requestsAtStart: counts.requests,
+    parallel: setting("parallel"),
+    estimate: null,
+    lastPass: false,
+    ...extra,
+  };
   $("fill").style.width = "0%";
   return true;
 }
@@ -1009,7 +1023,11 @@ function joinListedGroups(spacing) {
 function endRun() {
   joinListedGroups(run.spacing);
   const stopped = run.stopped;
+  if (!stopped) savePace();
   run = null;
+  estimate = null; // the tiles are kept now, and the pace is known better
+  $("estimate").textContent = "";
+  scheduleEstimate();
   $("fill").style.width = stopped ? $("fill").style.width : "100%";
   $("now").textContent = (stopped ? "Stopped. " : "") + foundText();
   paint();
@@ -1033,6 +1051,7 @@ function updateAreaHint() {
         ? `Zoom in to scan: the area shown is far larger than the ${fmt(most)} map tiles allowed (see Settings).`
         : `Zoom in to scan: the area shown is ${fmt(n)} map tiles, more than the ${fmt(most)} allowed (see Settings).`;
   $("scan").title = n <= most ? "" : "Zoom in first: the area shown is too large";
+  scheduleEstimate();
   paint();
 }
 $("goToButton").onclick = goTo;
@@ -1043,15 +1062,14 @@ function goTo() {
   showError("");
   map.setView([p.lat, p.lng], 16);
 }
-/* The spots of a tile's blue lines to ask about in the last pass: one per cell of `spacing` metres that
-   has a line, lies in the area and has no known panorama in or around it. */
-function lineSpots(tile, drawn, area, spacing) {
+/* One spot on the blue lines of a tile for every block of about `spacing` metres that has a line and lies
+   in the area: the position of the block's first pixel with a line. */
+function lineCells(tile, drawn, area, spacing) {
   const spots = [];
   const middle = positionOfPixel((tile.x + 0.5) * TILE_PIXELS, (tile.y + 0.5) * TILE_PIXELS);
   const step = Math.max(4, Math.round(spacing / metresPerPixel(middle.lat)));
   for (let top = 0; top < TILE_PIXELS; top += step)
     for (let left = 0; left < TILE_PIXELS; left += step) {
-      // the first pixel with a line in this block of the tile, if any
       let first = null;
       for (let y = top; y < Math.min(TILE_PIXELS, top + step) && !first; y++)
         for (let x = left; x < Math.min(TILE_PIXELS, left + step) && !first; x++)
@@ -1061,17 +1079,195 @@ function lineSpots(tile, drawn, area, spacing) {
         tile.x * TILE_PIXELS + first.x + 0.5,
         tile.y * TILE_PIXELS + first.y + 0.5,
       );
-      if (!inArea(spot, area)) continue;
-      if (cellsAround(spot.lat, spot.lng, spacing).some(cell => knownCells.has(cell))) continue;
-      knownCells.add(cellKey(spot.lat, spot.lng, spacing));
-      spots.push(spot);
+      if (inArea(spot, area)) spots.push(spot);
     }
+  return spots;
+}
+
+/* ---------- the estimate before a scan ---------- */
+/* How many requests a scan of the area shown will make, and how long it will take, shown above the
+   button. A scan makes two requests for every tile (its list and its blue lines), two for every panorama
+   it checks, and one for every piece of blue line without a known panorama.
+   Measured on real scans and tile readings in December 2026 (open country, suburbs, Paris, Tokyo, Lagos,
+   Reykjavik, Alice Springs; spacings of 10 to 150 m):
+   - the panoramas checked are the cells that hold a listed panorama, plus up to 7% found through
+     neighbours (a third more where a large hidden group turned up);
+   - pieces of blue line to ask about add 0 to 3% (15% in central Tokyo);
+   - a tile's list has every panorama inside the tile, and some of its neighbours'. So that no cell is
+     counted in two tiles, a cell counts for the tile its centre lies in: summed over all tiles, that came
+     to the cells there really are, to within 2 to 9%, for every spacing.
+   So the estimate reads the lists of up to SAMPLE_TILES tiles spread over the area (they are kept, and the
+   scan does not ask for them again), counts the cells with a listed panorama, and scales them to the whole
+   area. On ten real scans of 16 to 64 tiles (up to 30 of them read) it was within 10% of the requests
+   made; on four scans of about 210 tiles, with 30 read, 13 to 16% off. (Reading only 12 tiles, the count
+   of cells was off by half where coverage comes in clumps.)
+   The time is the requests times the pace: the milliseconds one request takes, measured in this browser
+   on the last searches (saved as "pace") and divided among the requests open at once. */
+const SAMPLE_TILES = 30;
+/* Requests for every cell with a listed panorama: two for each panorama checked, 5% more panoramas
+   through neighbours, a few blue lines asked about, and the cells the count by centres misses. */
+const REQUESTS_PER_CELL = 2.1;
+/* Milliseconds per request before anything was measured here, and the limits a measured pace is kept in. */
+const DEFAULT_PACE = 200,
+  PACE_LIMITS = [20, 5000];
+const savedPace = () => {
+  const p = store.get("pace", DEFAULT_PACE);
+  return typeof p === "number" && p >= PACE_LIMITS[0] && p <= PACE_LIMITS[1] ? p : DEFAULT_PACE;
+};
+/* The requests still to make: `toRead` for tiles not read yet, and REQUESTS_PER_CELL for every cell with a
+   listed panorama: the `cells` counted in the `sampled` tiles, scaled to all `tiles`. */
+function estimateRequests({ tiles, sampled, cells, toRead }) {
+  return Math.round(toRead + (sampled ? (REQUESTS_PER_CELL * cells * tiles) / sampled : 0));
+}
+/* The cells of a tile's list that count for this tile: those whose centre lies in it and that hold a
+   listed panorama inside the area. */
+function cellsOfTile(tile, list, area, spacing) {
+  const high = spacing / 111320;
+  const cells = new Set();
+  for (const pano of list) {
+    if (!inArea(pano, area)) continue;
+    // the centre of the panorama's cell (the same grid as cellKey)
+    const wide = high / Math.max(0.05, Math.cos((Math.round(pano.lat) * Math.PI) / 180));
+    const centre = tileAt(
+      (Math.floor(pano.lat / high) + 0.5) * high,
+      (Math.floor(pano.lng / wide) + 0.5) * wide,
+    );
+    if (centre.x === tile.x && centre.y === tile.y) cells.add(cellKey(pano.lat, pano.lng, spacing));
+  }
+  return cells.size;
+}
+/* A number of requests as it is shown: two leading digits, as the estimate is no more exact (1,234 ->
+   1,200). */
+function roundedRequests(n) {
+  const unit = 10 ** Math.max(0, Math.floor(Math.log10(Math.max(1, n))) - 1);
+  return Math.round(n / unit) * unit;
+}
+/* A length of time in words: "a few seconds", "about 40 seconds", "about 3 minutes", "about 2 hours". */
+function durationText(seconds) {
+  if (seconds < 8) return "a few seconds";
+  if (seconds < 52) return `about ${Math.round(seconds / 10) * 10} seconds`;
+  if (seconds < 90) return "about a minute";
+  if (seconds < 5400) return `about ${Math.round(seconds / 60)} minutes`;
+  const hours = Math.round(seconds / 1800) / 2;
+  return `about ${hours} ${hours === 1 ? "hour" : "hours"}`;
+}
+/* The tiles to sample: all when few, otherwise `most` of them, evenly spread through the list. */
+function sampleOf(tiles, most) {
+  if (tiles.length <= most) return tiles;
+  return Array.from({ length: most }, (x, i) => tiles[Math.floor(((i + 0.5) * tiles.length) / most)]);
+}
+/* Reads the lists of the sampled tiles of an area and returns { requests, seconds, exact } for a scan of
+   it with the current settings; `exact` when every tile was read. Throws NoAnswer when Google does not
+   answer. */
+async function estimateScan(area) {
+  const spacing = setting("spacing"),
+    tiles = tilesIn(area),
+    sample = sampleOf(tiles, SAMPLE_TILES);
+  let cells = 0;
+  // four tiles at a time
+  for (let i = 0; i < sample.length; i += 4) {
+    const tiles4 = sample.slice(i, i + 4);
+    const lists = await Promise.all(tiles4.map(tile => tileList(tile.x, tile.y)));
+    lists.forEach((list, n) => (cells += cellsOfTile(tiles4[n], list, area, spacing)));
+  }
+  // what the scan still has to read: a tile's list and lines, unless they are kept already
+  let toRead = 0;
+  for (const tile of tiles)
+    toRead += (tileLists.has(tile.x + "," + tile.y) ? 0 : 1) + (blueLines.has(tile.x + "," + tile.y) ? 0 : 1);
+  const requests = estimateRequests({
+    tiles: tiles.length,
+    sampled: sample.length,
+    cells,
+    toRead,
+  });
+  return {
+    requests,
+    seconds: (requests * savedPace()) / setting("parallel") / 1000,
+    exact: sample.length === tiles.length,
+  };
+}
+/* The estimate shown, and what it is for ("x0,y0,x1,y1,spacing,parallel"), so the same area is not
+   estimated twice. It is made a moment after the map stops moving. */
+let estimate = null,
+  estimateTimer = 0,
+  estimateTurn = 0;
+function estimateKey(area) {
+  const a = tileAt(area.north, area.west),
+    b = tileAt(area.south, area.east);
+  return [a.x, a.y, b.x, b.y, setting("spacing"), setting("parallel")].join();
+}
+function scheduleEstimate() {
+  clearTimeout(estimateTimer);
+  if (!map || run) return;
+  if (!scanAllowed()) {
+    estimate = null;
+    estimateTurn++;
+    $("estimate").textContent = "";
+    return;
+  }
+  const area = shownArea(),
+    key = estimateKey(area);
+  if (estimate && estimate.key === key) return;
+  estimateTimer = setTimeout(async () => {
+    const turn = ++estimateTurn;
+    $("estimate").textContent = "Estimating…";
+    let text;
+    try {
+      const result = await estimateScan(area);
+      if (turn !== estimateTurn) return; // the map has moved on
+      estimate = { key, ...result };
+      text = `A scan will make about ${fmt(roundedRequests(result.requests))} requests to Google and take ${durationText(result.seconds)}.`;
+    } catch (error) {
+      if (!(error instanceof NoAnswer)) throw error;
+      if (turn !== estimateTurn) return;
+      estimate = null;
+      text = "No estimate: Google gave no answer.";
+    }
+    $("estimate").textContent = text;
+    paint();
+  }, ESTIMATE_DELAY);
+}
+/* How long the map must rest before its area is estimated, in milliseconds. */
+const ESTIMATE_DELAY = 800;
+/* While a search runs: the time it still needs, from the requests made so far and those still to come
+   (two for every job waiting; for a scan, at least what the estimate said). "" in the first seconds. */
+function timeLeftText() {
+  if (!run || run.stopped) return "";
+  const elapsed = Date.now() - run.started,
+    made = counts.requests - run.requestsAtStart;
+  if (elapsed < 3000 || made < 20) return "";
+  const waiting = jobs.length + active;
+  const left = run.lastPass ? waiting : Math.max(2 * waiting, run.estimate ? run.estimate - made : 0);
+  const text = durationText((left * elapsed) / made / 1000) + " left";
+  return text[0].toUpperCase() + text.slice(1);
+}
+/* After a search of some size: the pace it had, saved for the next estimates (half the old value, half
+   the new, so one slow search does not decide). */
+function savePace() {
+  const made = counts.requests - run.requestsAtStart;
+  if (made < 60 || failuresInARow) return;
+  const measured = ((Date.now() - run.started) * run.parallel) / made;
+  const pace = Math.min(PACE_LIMITS[1], Math.max(PACE_LIMITS[0], measured));
+  store.set("pace", Math.round(store.get("pace", null) === null ? pace : (savedPace() + pace) / 2));
+}
+
+/* The spots of a tile's blue lines to ask about in the last pass: one per cell of `spacing` metres that
+   has a line, lies in the area and has no known panorama in or around it. */
+function lineSpots(tile, drawn, area, spacing) {
+  const spots = [];
+  for (const spot of lineCells(tile, drawn, area, spacing)) {
+    if (cellsAround(spot.lat, spot.lng, spacing).some(cell => knownCells.has(cell))) continue;
+    knownCells.add(cellKey(spot.lat, spot.lng, spacing));
+    spots.push(spot);
+  }
   return spots;
 }
 $("scan").onclick = scan;
 async function scan() {
   const area = shownArea();
-  if (!scanAllowed() || !beginRun("scan", { area })) return;
+  const expected = estimate && estimate.key === estimateKey(area) ? estimate.requests : null;
+  if (!scanAllowed() || !beginRun("scan", { area, estimate: expected })) return;
+  clearTimeout(estimateTimer);
   const tiles = tilesIn(area);
   counts.tiles += tiles.length;
   L.rectangle(
@@ -1107,6 +1303,7 @@ async function scan() {
   // 3. Blue lines with no known panorama near them.
   if (!run.stopped) {
     $("now").textContent = "Checking blue lines without a known panorama…";
+    run.lastPass = true;
     for (const tile of tiles)
       addJob(async () => {
         const drawn = await blueLineTile(tile.x, tile.y);

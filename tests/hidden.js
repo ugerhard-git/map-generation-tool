@@ -235,7 +235,7 @@ const emptyTile = png(() => false);
     help.missing.length === 0 &&
       help.unused.length === 0 &&
       help.unlabelled === 0 &&
-      help.buttons === 10 &&
+      help.buttons === 11 &&
       help.limit,
     "every help button and link has its text, every text is reached, every button is named: " +
       JSON.stringify(help),
@@ -308,6 +308,49 @@ const emptyTile = png(() => false);
       tiles: tilesIn({ south: -0.004, west: 0.0001, north: -0.0001, east: 0.004 }).length,
       settings: [cleanSetting("spacing", "5"), cleanSetting("spacing", "abc"), cleanSetting("parallel", 99)],
       distance: Math.round(distance({ lat: 0, lng: 0 }, { lat: 0, lng: 0.001 })),
+      durations: [3, 38, 70, 200, 5000, 3600 * 3.2].map(durationText).join("; "),
+      rounded: [7, 64, 1234, 98765].map(roundedRequests).join(),
+      // 100 tiles, 10 of them read, with 50 cells that hold a listed panorama
+      requests: estimateRequests({ tiles: 100, sampled: 10, cells: 50, toRead: 190 }),
+      nothingRead: estimateRequests({ tiles: 100, sampled: 0, cells: 0, toRead: 200 }),
+      // a cell counts for the tile its centre lies in: two panoramas a few metres apart on either side
+      // of a tile's edge share a cell, which one of the two tiles counts
+      cells: (() => {
+        const edge = positionOfPixel(
+          TILE_PIXELS * 2 ** (TILE_ZOOM - 1) + TILE_PIXELS,
+          TILE_PIXELS * 2 ** (TILE_ZOOM - 1) + 100,
+        );
+        const list = [
+          { id: "a", lat: edge.lat, lng: edge.lng - 0.00002 },
+          { id: "b", lat: edge.lat, lng: edge.lng + 0.00002 },
+        ];
+        const world = { south: -1, west: -1, north: 1, east: 1 };
+        const left = tileAt(edge.lat, edge.lng - 0.0001),
+          right = tileAt(edge.lat, edge.lng + 0.0001);
+        return [
+          cellsOfTile(left, list, world, 200),
+          cellsOfTile(right, list, world, 200),
+          cellsOfTile(left, list, { ...world, west: 0.5 }, 200) +
+            cellsOfTile(right, list, { ...world, west: 0.5 }, 200),
+        ].join();
+      })(),
+      sample: [
+        sampleOf([1, 2, 3], 12).join(),
+        sampleOf(
+          Array.from({ length: 100 }, (x, i) => i),
+          4,
+        ).join(),
+      ],
+      pace: (() => {
+        const before = localStorage.getItem("hidden.pace");
+        localStorage.setItem("hidden.pace", JSON.stringify("<b>"));
+        const hostile = savedPace();
+        localStorage.setItem("hidden.pace", "120");
+        const good = savedPace();
+        if (before === null) localStorage.removeItem("hidden.pace");
+        else localStorage.setItem("hidden.pace", before);
+        return [hostile, good].join();
+      })(),
     };
   }, describe(WORLD.olderPhoto));
   ok(
@@ -346,6 +389,26 @@ const emptyTile = png(() => false);
   );
   ok(pure.settings.join() === "10,30,12", "settings are kept within their limits: " + pure.settings);
   ok(pure.distance === 111, "distances in metres");
+  ok(
+    pure.durations ===
+      "a few seconds; about 40 seconds; about a minute; about 3 minutes; about 83 minutes; about 3 hours",
+    "times are said in words: " + pure.durations,
+  );
+  ok(
+    pure.rounded === "7,64,1200,99000" &&
+      pure.requests === 190 + Math.round(2.1 * 50 * 10) &&
+      pure.nothingRead === 200,
+    "the estimate scales what the read tiles had to the whole area: " + pure.requests,
+  );
+  ok(
+    ["1,0,0", "0,1,0"].includes(pure.cells),
+    "a cell on a tile's edge counts for one of the two tiles, and not at all outside the area: " + pure.cells,
+  );
+  ok(
+    pure.sample[0] === "1,2,3" && pure.sample[1] === "12,37,62,87",
+    "few tiles are all read, many are sampled evenly",
+  );
+  ok(pure.pace === "200,120", "a tampered saved pace falls back to the first guess");
 
   // ---------- Google Arts & Culture: the list the build put in ----------
   const arts = await p.evaluate(() => ({
@@ -409,9 +472,64 @@ const emptyTile = png(() => false);
     /The area shown is \d+ map tiles\./.test(await p.textContent("#areaHint")),
     "zoomed in: the area can be scanned",
   );
+  // The estimate: made a moment after the map rests, from the tiles of the area.
+  await p.waitForFunction(() =>
+    /^A scan will make about/.test(document.getElementById("estimate").textContent),
+  );
+  const estimated = await p.evaluate(() => ({
+    ...estimate,
+    text: document.getElementById("estimate").textContent,
+    made: counts.requests,
+  }));
+  ok(
+    estimated.exact &&
+      /^A scan will make about \d+ requests to Google and take a few seconds\.$/.test(estimated.text),
+    "before a scan, its requests and time are estimated: " + estimated.text,
+  );
+  await p.evaluate(() => map.panBy([1, 0], { animate: false }));
+  await p.waitForTimeout(1100);
+  ok(
+    (await p.evaluate(() => counts.requests)) === estimated.made,
+    "the same area is not estimated again when the map moves within its tiles",
+  );
   await p.click("#scan");
+  ok((await p.textContent("#estimate")) === estimated.text, "the estimate stays while the scan runs");
   await p.waitForFunction(
     () => run === null && /found so far/.test(document.getElementById("now").textContent),
+  );
+  const scanRequests = (await p.evaluate(() => counts.requests)) - estimated.made;
+  ok(
+    Math.abs(scanRequests - estimated.requests) <= 0.3 * scanRequests,
+    `the scan made about as many requests as estimated: ${scanRequests}, estimated ${estimated.requests}`,
+  );
+  ok(
+    (await p.evaluate(() => {
+      // a search under way: 400 requests made in 20 s, 30 jobs waiting, 1,000 requests estimated
+      run = {
+        stopped: false,
+        started: Date.now() - 20000,
+        requestsAtStart: counts.requests - 400,
+        estimate: 1000,
+        lastPass: false,
+      };
+      jobs.push(...Array.from({ length: 30 }, () => async () => {}));
+      const scanning = timeLeftText();
+      run.estimate = null;
+      const links = timeLeftText();
+      run.started = Date.now() - 1000;
+      const early = timeLeftText();
+      jobs.length = 0;
+      run = null;
+      return [scanning, links, early].join("|");
+    })) === "About 30 seconds left|A few seconds left|",
+    "while a search runs, the time left is worked out from its pace so far",
+  );
+  await p.waitForFunction(() =>
+    /^A scan will make about/.test(document.getElementById("estimate").textContent),
+  );
+  ok(
+    (await p.evaluate(() => estimate.requests)) < estimated.requests,
+    "after the scan, the estimate for the same area is lower: its tiles are kept",
   );
   const numbers = () =>
     p.evaluate(() => Object.fromEntries(Object.keys(KINDS).map(k => [k, found[k].length])));

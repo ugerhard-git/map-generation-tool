@@ -18,6 +18,12 @@
   min-width: 0;
 }
 
+/* The estimate keeps its line, so the button below does not jump when it appears. */
+.estimate-row {
+  min-height: 1.6em;
+  margin-bottom: 8px;
+}
+
 /* ---------- step 2: checking links ---------- */
 #links {
   width: 100%;
