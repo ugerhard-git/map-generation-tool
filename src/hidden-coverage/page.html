@@ -61,6 +61,10 @@
             <p class="hint">Or move and zoom the map. The blue lines are Google's.</p>
           </div>
           <p class="hint" id="areaHint" role="status"></p>
+          <div class="labelrow estimate-row">
+            <p class="hint" id="estimate" role="status"></p>
+            <button type="button" class="help" data-help="estimate" aria-label="Help: the estimate">?</button>
+          </div>
           <button type="button" class="btn primary go" id="scan">Scan the area shown</button>
         </section>
 
@@ -370,12 +374,63 @@
       <p>
         A scan needs two requests to Google for every panorama it checks, and two for every map tile. Open
         country is quick; a town centre has many times more panoramas and takes many times longer. The bar at
-        the bottom shows the progress, and "Stop" ends the scan and keeps what was found.
+        the bottom shows the progress and about how much time is left, and "Stop" ends the scan and keeps what
+        was found. Before you start, the line above the button estimates the requests and the time.
+        <button type="button" class="linkbtn" data-help-link="estimate">How the estimate is made</button>
       </p>
       <p>
         A scan cannot find "Direct link only" panoramas unless a panorama in the area names them. For those,
         use "Check panoramas you know".
       </p>
+    </template>
+    <template id="help-estimate">
+      <h2>The estimate before a scan</h2>
+      <p>
+        A moment after the map stops moving, the line above the button says about how many requests to Google
+        a scan of the area shown will make, and about how long it will take, with the settings as they are
+        now. Change "Check one panorama every" or "Requests to Google at the same time" and it is worked out
+        again.
+      </p>
+      <h3>How it is worked out</h3>
+      <p>
+        The tool reads Google's list of panoramas for up to 30 map tiles spread over the area and counts what
+        a scan would check there. That costs up to 30 requests, which the scan then does not need to make
+        again. With 30 tiles or fewer, every tile is read. With more, it assumes the rest of the area is like
+        the tiles it read.
+      </p>
+      <p>A scan makes:</p>
+      <ul>
+        <li>two requests for every map tile,</li>
+        <li>two for every panorama it checks,</li>
+        <li>one for every piece of blue line where it knows no panorama.</li>
+      </ul>
+      <h3>How far off it can be</h3>
+      <p>
+        In test scans of very different places, the estimate was usually within a sixth of the real number. It
+        is further off:
+      </p>
+      <ul>
+        <li>
+          where coverage comes in clumps and most of the area is empty: a town in one corner can be missed by
+          the tiles that are read, or counted too heavily;
+        </li>
+        <li>
+          when the scan finds a large group of hidden panoramas: it follows them and makes up to about a third
+          more requests;
+        </li>
+        <li>
+          for areas with only hidden panoramas that no list has: the estimate sees nothing there, and neither
+          does a scan.
+        </li>
+      </ul>
+      <h3>The time</h3>
+      <p>
+        The time comes from how long requests took in your browser in the searches before. Before the first
+        search it is a guess (a fifth of a second for each request), so the first estimate can be well off;
+        after one search of some size it fits your connection. While a search runs, the line at the bottom
+        shows about how much time is left.
+      </p>
+      <p>No estimate is made while the area is too large to scan.</p>
     </template>
     <template id="help-links">
       <h2>Check panoramas you know</h2>
