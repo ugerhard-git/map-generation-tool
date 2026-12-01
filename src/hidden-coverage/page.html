@@ -60,12 +60,14 @@
             </div>
             <p class="hint">Or move and zoom the map. The blue lines are Google's.</p>
           </div>
+          <button type="button" class="btn place" id="place">Put the scan area here</button>
           <p class="hint" id="areaHint" role="status"></p>
           <div class="labelrow estimate-row">
             <p class="hint" id="estimate" role="status"></p>
             <button type="button" class="help" data-help="estimate" aria-label="Help: the estimate">?</button>
           </div>
-          <button type="button" class="btn primary go" id="scan">Scan the area shown</button>
+          <button type="button" class="btn primary go" id="scan">Scan this area</button>
+          <button type="button" class="btn primary go" id="raise" hidden>Allow and scan</button>
         </section>
 
         <button type="button" class="btn stop" id="stop" hidden>Stop</button>
@@ -358,20 +360,41 @@
     <template id="help-scan">
       <h2>Scan an area</h2>
       <p>
-        Move and zoom the map to the place you want to search, then press "Scan the area shown". Exactly the
-        part of the map you see is scanned; a dashed frame marks it afterwards.
+        A scan searches the scan area: a rectangle on the map that you place, move and resize. Press "Scan
+        this area" when it covers what you want to search. A dashed frame marks what was scanned afterwards.
       </p>
-      <h3>Getting there</h3>
+      <h3>Placing the scan area</h3>
       <p>
-        "Go to" takes a latitude and longitude ("34.0663, -118.6003") or a Google Maps link, and moves the map
-        there. The light blue lines on the map are Google's own blue lines, so you can see where coverage is
-        drawn before you scan.
+        Move the map to the place you want to search: "Go to" takes a latitude and longitude ("34.0663,
+        -118.6003") or a Google Maps link. Then press "Put the scan area here". It puts the largest area the
+        settings allow around the middle of the map, and the map moves so that you see all of it. Once there
+        is an area, the button reads "Move the scan area here" and brings it to wherever the map is now, at
+        its largest size again.
       </p>
+      <p>
+        The light blue lines on the map are Google's own blue lines, so you can see where coverage is drawn
+        before you scan.
+      </p>
+      <h3>Moving and resizing it</h3>
+      <ul>
+        <li>
+          <b>Move:</b> drag the round handle in its middle. With a mouse you can also drag the area itself.
+        </li>
+        <li><b>Resize:</b> drag one of the square handles at its corners. The opposite corner stays.</li>
+      </ul>
+      <p>The area is remembered, so it is there again the next time you open the page.</p>
       <h3>How large an area</h3>
       <p>
         The area is counted in map tiles, squares about 300 m wide (smaller far from the equator). The line
-        above the button says how many the map shows. If it is more than "Largest area to scan" allows, the
-        button is greyed out: zoom in, or raise the limit under Settings.
+        under the button says how many it covers, and below that how many requests a scan will make and how
+        long it will take.
+        <button type="button" class="linkbtn" data-help-link="estimate">How the estimate is made</button>
+      </p>
+      <p>
+        You can make the area larger than "Largest area to scan" allows. It is then drawn in amber, the lines
+        still say its size and what a scan would take, and the button changes to "Allow … map tiles and scan".
+        Pressing it raises the setting to that size and starts the scan. If you would rather not, make the
+        area smaller again. An area of more than 5,000 map tiles cannot be scanned.
       </p>
       <h3>What a scan does</h3>
       <ol>
@@ -402,10 +425,10 @@
     <template id="help-estimate">
       <h2>The estimate before a scan</h2>
       <p>
-        A moment after the map stops moving, the line above the button says about how many requests to Google
-        a scan of the area shown will make, and about how long it will take, with the settings as they are
-        now. Change "Check one panorama every" or "Requests to Google at the same time" and it is worked out
-        again.
+        A moment after you place, move or resize the scan area, the line above the button says about how many
+        requests to Google a scan of the scan area will make, and about how long it will take, with the
+        settings as they are now. Change "Check one panorama every" or "Requests to Google at the same time"
+        and it is worked out again.
       </p>
       <h3>How it is worked out</h3>
       <p>
@@ -446,7 +469,10 @@
         after one search of some size it fits your connection. While a search runs, the line at the bottom
         shows about how much time is left.
       </p>
-      <p>No estimate is made while the area is too large to scan.</p>
+      <p>
+        An estimate is also made for an area larger than the settings allow, so that you can decide whether to
+        allow it. None is made for more than 5,000 map tiles.
+      </p>
     </template>
     <template id="help-links">
       <h2>Expert: check panoramas you know</h2>
@@ -607,9 +633,9 @@
     <template id="help-maxTiles">
       <h2>Largest area to scan</h2>
       <p>
-        A scan is refused when the map shows more map tiles than this, so that a click while zoomed out does
-        not start hours of requests. A map tile is a square about 300 m wide at the equator and narrower
-        towards the poles (about 200 m in central Europe).
+        The scan area is placed at this size, and a larger one is only scanned after you allow it, so that a
+        slip of the hand does not start hours of requests. A map tile is a square about 300 m wide at the
+        equator and narrower towards the poles (about 200 m in central Europe).
       </p>
       <p>
         150 tiles to start with, about 3.7 km by 3.7 km at the equator. Raise it for larger areas, up to

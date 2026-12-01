@@ -18,6 +18,36 @@
   min-width: 0;
 }
 
+/* "Put the scan area here": as wide as the panel, above the numbers of the area. */
+.btn.place {
+  width: 100%;
+  margin: 12px 0 10px;
+}
+/* The handles of the scan area on the map: a square at each corner to resize it, a round one in the
+   middle to move it. */
+.area-handle,
+.area-move {
+  background: #fff;
+  border: 2.5px solid var(--ink);
+  box-shadow: 0 1px 4px rgba(20, 33, 61, 0.35);
+}
+.area-handle {
+  border-radius: 4px;
+  cursor: nwse-resize;
+}
+.area-move {
+  border-radius: 50%;
+  cursor: move;
+  display: grid;
+  place-items: center;
+}
+.area-move::before {
+  content: "✥";
+  font-size: 15px;
+  line-height: 1;
+  color: var(--ink);
+}
+
 /* The estimate keeps its line, so the button below does not jump when it appears. */
 .estimate-row {
   min-height: 1.6em;

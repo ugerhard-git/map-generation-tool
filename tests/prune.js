@@ -111,8 +111,9 @@ const { openPage } = require("./helpers.js");
     `each country keeps its share: Malta ${spread.mt}, Luxembourg ${spread.lu} of ${spread.n}`,
   );
   ok(
-    // (a few of the spread-out ones fall inside the cluster, and go with it)
-    spread.spreadOut >= 1490,
+    // (a few of the spread-out ones fall inside the cluster, and go with it: the test's locations are
+    // random, usually 2 to 6 of them, once 11 in a run on GitHub, which failed the old limit of 10)
+    spread.spreadOut >= 1480,
     `the cluster is thinned, the rest kept: ${spread.spreadOut} of 1,500 spread-out locations in Luxembourg, ${spread.lu - spread.spreadOut} of 4,500 in the cluster`,
   );
   ok(
