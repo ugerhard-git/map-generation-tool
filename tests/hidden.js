@@ -179,8 +179,12 @@ const emptyTile = png(() => false);
 
   // ---------- the page as a first visitor sees it ----------
   ok(
-    (await p.isDisabled("#scan")) && /Zoom in to scan/.test(await p.textContent("#areaHint")),
-    "the whole world is too large to scan: the button is greyed out and says why",
+    (await p.isDisabled("#scan")) &&
+      /^No scan area yet\./.test(await p.textContent("#areaHint")) &&
+      (await p.textContent("#place")) === "Put the scan area here" &&
+      (await p.isHidden("#raise")) &&
+      (await p.$$(".area-handle, .area-move")).length === 0,
+    "without a scan area, nothing can be scanned, and the page says what to do",
   );
   ok(
     (await p.isDisabled("#download")) && (await p.isHidden("#stop")) && (await p.isHidden("#error")),
@@ -523,11 +527,29 @@ const emptyTile = png(() => false);
   const middle = at(128, 128);
   await p.fill("#goTo", `${middle.lat}, ${middle.lng}`);
   await p.click("#goToButton");
-  await p.evaluate(() => map.setZoom(18, { animate: false }));
+  // "Put the scan area here" places the largest area the settings allow around the middle of the map.
+  await p.fill("#maxTiles", "9");
+  await p.dispatchEvent("#maxTiles", "change");
+  await p.click("#place");
   await p.waitForFunction(() => !document.getElementById("scan").disabled);
+  const placed = await p.evaluate(() => ({
+    tiles: tilesIn(scanArea).map(t => t.x + "," + t.y),
+    shows: map.getBounds().contains(areaCorners(scanArea)),
+    handles:
+      document.querySelectorAll(".area-handle").length + "," + document.querySelectorAll(".area-move").length,
+    saved:
+      JSON.stringify(cleanArea(JSON.parse(localStorage.getItem("hidden.area")))) === JSON.stringify(scanArea),
+  }));
   ok(
-    /The area shown is \d+ map tiles\./.test(await p.textContent("#areaHint")),
-    "zoomed in: the area can be scanned",
+    placed.tiles.length === 9 &&
+      placed.tiles[4] === TILE.x + "," + TILE.y &&
+      placed.shows &&
+      placed.handles === "4,1" &&
+      placed.saved &&
+      (await p.textContent("#areaHint")) === "The scan area is 9 map tiles." &&
+      (await p.textContent("#place")) === "Move the scan area here",
+    "the scan area is placed: as many tiles as allowed, around the middle, all of it on the map, with handles: " +
+      JSON.stringify(placed.handles),
   );
   // The estimate: made a moment after the map rests, from the tiles of the area.
   await p.waitForFunction(() =>
@@ -676,6 +698,116 @@ const emptyTile = png(() => false);
   );
   await p.check("#kinds li:nth-child(3) input");
 
+  // ---------- the scan area: moving and resizing ----------
+  /* Drags the element at a selector by a number of pixels, as a visitor would with the mouse. */
+  const drag = async (selector, dx, dy) => {
+    const box = await p.locator(selector).boundingBox();
+    const x = box.x + box.width / 2,
+      y = box.y + box.height / 2;
+    await p.mouse.move(x, y);
+    await p.mouse.down();
+    await p.mouse.move(x + dx / 2, y + dy / 2, { steps: 4 });
+    await p.mouse.move(x + dx, y + dy, { steps: 4 });
+    await p.mouse.up();
+  };
+  const areaNow = () => p.evaluate(() => ({ ...scanArea, tiles: tileCount(scanArea) }));
+  const before = await areaNow();
+  await drag(".area-move", 40, 0);
+  const moved = await areaNow();
+  ok(
+    moved.west > before.west &&
+      Math.abs(moved.east - moved.west - (before.east - before.west)) < 1e-9 &&
+      Math.abs(moved.north - before.north) < 1e-5 &&
+      (await p.evaluate(() => JSON.parse(localStorage.getItem("hidden.area")).west)) === moved.west,
+    "the handle in the middle moves the scan area, keeping its size; the new place is saved",
+  );
+  // with a mouse, the area itself can be dragged too (a spot inside it, away from the handles)
+  const inside = await p.evaluate(() => {
+    const point = map.latLngToContainerPoint([
+      scanArea.north - (scanArea.north - scanArea.south) / 4,
+      (scanArea.west + scanArea.east) / 2,
+    ]);
+    const box = map.getContainer().getBoundingClientRect();
+    return { x: box.x + point.x, y: box.y + point.y };
+  });
+  await p.mouse.move(inside.x, inside.y);
+  await p.mouse.down();
+  await p.mouse.move(inside.x - 20, inside.y, { steps: 4 });
+  await p.mouse.move(inside.x - 40, inside.y, { steps: 4 });
+  await p.mouse.up();
+  const back = await areaNow();
+  ok(
+    Math.abs(back.west - before.west) < (before.east - before.west) / 50 &&
+      (await p.evaluate(() => map.dragging.enabled())),
+    "dragging the area itself moves it too, and the map can be dragged again afterwards",
+  );
+  // a corner resizes it; the opposite corner stays
+  await drag(".area-handle >> nth=2", -60, -60);
+  const smaller = await areaNow();
+  ok(
+    smaller.east < back.east &&
+      smaller.south > back.south &&
+      smaller.west === back.west &&
+      smaller.north === back.north,
+    "a corner handle resizes the scan area, the opposite corner stays",
+  );
+  // larger than the settings allow: the numbers for that size, and the offer to allow it and scan
+  await drag(".area-handle >> nth=2", 260, 200);
+  await p.waitForFunction(() =>
+    /^A scan would make about/.test(document.getElementById("estimate").textContent),
+  );
+  const large = await areaNow();
+  const offer = await p.textContent("#raise");
+  ok(
+    large.tiles > 9 &&
+      (await p.textContent("#areaHint")) ===
+        `The scan area is ${large.tiles} map tiles, more than the 9 the settings allow.` &&
+      offer === `Allow ${large.tiles} map tiles and scan` &&
+      (await p.isVisible("#raise")) &&
+      (await p.isHidden("#scan")) &&
+      (await p.evaluate(() => areaDrawing.rectangle.options.color)) === "#b36b00",
+    "an area larger than allowed shows its size and its estimate, and offers to allow it: " + offer,
+  );
+  await p.click("#raise");
+  await p.waitForFunction(
+    () => run === null && /found so far/.test(document.getElementById("now").textContent),
+  );
+  ok(
+    (await p.inputValue("#maxTiles")) === String(large.tiles) &&
+      (await p.evaluate(() => localStorage.getItem("hidden.maxTiles"))) === String(large.tiles) &&
+      (await p.isVisible("#scan")) &&
+      (await p.isHidden("#raise")) &&
+      (await p.evaluate(() => counts.tiles)) >= 9 + large.tiles &&
+      (await p.evaluate(() => areaDrawing.rectangle.options.color)) === "#14213d",
+    "accepting raises the limit to that size and scans the area",
+  );
+  const pureArea = await p.evaluate(() => ({
+    largest: [150, 1, 9, 5000].map(most => tileCount(largestArea({ lat: 48.2, lng: 16.37 }, most))).join(),
+    edge: tileCount(largestArea({ lat: 84.9, lng: 179.99 }, 150)),
+    hostile: [
+      null,
+      {},
+      { south: "1", west: 2, north: 3, east: 4 },
+      { south: 1, west: 2, north: 1, east: 4 },
+      { south: 0, west: 0, north: 1, east: 999 },
+    ]
+      .map(cleanArea)
+      .filter(Boolean).length,
+    swapped: JSON.stringify(cleanArea({ south: 3, west: 4, north: 1, east: 2 })),
+    kept: JSON.stringify(movedArea({ south: 80, west: 170, north: 84, east: 179 }, 10, 10)),
+  }));
+  ok(
+    pureArea.largest === "144,1,9,4900" && pureArea.edge === 144,
+    "the largest area is a square of whole tiles within the limit, also at the edge of the map: " +
+      pureArea.largest,
+  );
+  ok(
+    pureArea.hostile === 0 &&
+      pureArea.swapped === JSON.stringify({ south: 1, north: 3, west: 2, east: 4 }) &&
+      pureArea.kept === JSON.stringify({ south: 81, north: 85, west: 171, east: 180 }),
+    "an area that is no area is refused, corners are put in order, and a moved area stays on the map",
+  );
+
   // ---------- expert: checking links ----------
   await p.click("#clear");
   ok((await p.textContent("#count")) === "0" && (await p.isDisabled("#clear")), "Clear empties the results");
@@ -787,6 +919,7 @@ const emptyTile = png(() => false);
     localStorage.setItem("hidden.view", JSON.stringify({ lat: "<b>", lng: 1e9, zoom: {} }));
     localStorage.setItem("hidden.parallel", JSON.stringify("<script>"));
   });
+  const savedArea = await p.evaluate(() => JSON.stringify(scanArea));
   await p.reload();
   await p.waitForFunction(() => map !== null);
   ok(
@@ -794,6 +927,19 @@ const emptyTile = png(() => false);
       (await p.inputValue("#spacing")) === "10" &&
       (await p.evaluate(() => map.getZoom())) === 2,
     "tampered saved values fall back to the defaults; good ones are kept",
+  );
+  ok(
+    (await p.evaluate(() => JSON.stringify(scanArea))) === savedArea &&
+      (await p.$$(".area-handle")).length === 4 &&
+      /^The scan area is \d+ map tiles\.$/.test(await p.textContent("#areaHint")),
+    "the scan area is there again on the next visit",
+  );
+  await p.evaluate(() => localStorage.setItem("hidden.area", JSON.stringify({ south: "<img>", north: 1 })));
+  await p.reload();
+  await p.waitForFunction(() => map !== null);
+  ok(
+    (await p.evaluate(() => scanArea)) === null && /^No scan area yet/.test(await p.textContent("#areaHint")),
+    "a tampered saved area is left out",
   );
 
   const allowed = ["tile.openstreetmap.org", "maps.googleapis.com", "www.google.com"];

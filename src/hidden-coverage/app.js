@@ -22,7 +22,8 @@
 //
 // Two ways to find them:
 //
-//   Scan an area (step 1): every map tile in the area shown is read (its list and its blue lines); one
+//   Scan an area (step 1): the visitor places a scan area on the map and can move and resize it ("the
+//   scan area"). Every map tile in it is read (its list and its blue lines); one
 //   panorama per cell of `spacing` metres is checked, and so are the panoramas Google names as lying next
 //   to each (that is how "line" panoramas are found: no list has them, but their neighbours name them).
 //   Last, blue lines with no known panorama near them are asked for their nearest panorama ("ghost").
@@ -49,7 +50,7 @@
 // only those first seen since a month; a finding from that list shows the page's title and a link to it.
 //
 // Saved in the browser (localStorage, "hidden." + name): `spacing`, `maxTiles`, `parallel`,
-// `islandLimit`, `pace` (the milliseconds a request took in the last searches, for the estimate), `around` (whether the panoramas next to a link are checked too) and `view` (where the
+// `islandLimit`, `area` (the scan area), `pace` (the milliseconds a request took in the last searches, for the estimate), `around` (whether the panoramas next to a link are checked too) and `view` (where the
 // map was).
 
 /**
@@ -640,21 +641,169 @@ function initMap() {
   map.on("moveend", () => {
     const c = map.getCenter();
     store.set("view", { lat: c.lat, lng: c.lng, zoom: map.getZoom() });
-    updateAreaHint();
   });
-  updateAreaHint();
+  initScanArea();
 }
 window.addEventListener("load", initMap);
-/* The area the map shows, as { south, west, north, east }. */
-function shownArea() {
-  const b = map.getBounds();
+/* ---------- the scan area ---------- */
+/* The area a scan covers is a rectangle on the map that the visitor places, moves and resizes:
+   - "Put the scan area here" places the largest area the settings allow (a square of whole map tiles,
+     as many as "Largest area to scan" says) around the middle of the map;
+   - the handles at its corners resize it, the handle in its middle (or, with a mouse, the area itself)
+     moves it.
+   It may be made larger than the settings allow: the line under the buttons then says how large it is
+   and what a scan would take, and a button offers to raise the limit to that size and scan (see
+   updateAreaHint and raiseAndScan). `scanArea` is { south, west, north, east } or null before one is
+   placed; it is saved as "area". */
+let scanArea = null;
+/* Its drawing: the rectangle, four corner handles and the move handle, or null while there is none. */
+let areaDrawing = null;
+/* No scan area can have more tiles than "Largest area to scan" can be set to. */
+const MOST_TILES_EVER = SETTINGS.maxTiles.max;
+/* A saved or computed area, checked: numbers in range, south below north, west left of east; else null. */
+function cleanArea(a) {
+  if (!a || ![a.south, a.north].every(isLat) || ![a.west, a.east].every(isLng)) return null;
+  const area = {
+    south: Math.max(-85, Math.min(a.south, a.north)),
+    north: Math.min(85, Math.max(a.south, a.north)),
+    west: Math.min(a.west, a.east),
+    east: Math.max(a.west, a.east),
+  };
+  return area.north > area.south && area.east > area.west ? area : null;
+}
+/* The largest area the settings allow around a position: a square of whole tiles, as many on a side as
+   fit into "Largest area to scan" (150 tiles -> 12 by 12). */
+function largestArea(centre, most) {
+  const side = Math.max(1, Math.floor(Math.sqrt(most)));
+  const last = 2 ** TILE_ZOOM - side;
+  const middle = tileAt(centre.lat, centre.lng);
+  const x = Math.min(last, Math.max(0, middle.x - Math.floor((side - 1) / 2))),
+    y = Math.min(last, Math.max(0, middle.y - Math.floor((side - 1) / 2)));
+  // a hair inside the outer tiles' edges, so that the tiles next to them are not touched
+  const northWest = positionOfPixel(x * TILE_PIXELS + 0.01, y * TILE_PIXELS + 0.01),
+    southEast = positionOfPixel((x + side) * TILE_PIXELS - 0.01, (y + side) * TILE_PIXELS - 0.01);
+  return { south: southEast.lat, west: northWest.lng, north: northWest.lat, east: southEast.lng };
+}
+/* An area moved by a number of degrees, kept on the map. */
+function movedArea(area, dLat, dLng) {
+  dLat = Math.min(85 - area.north, Math.max(-85 - area.south, dLat));
+  dLng = Math.min(180 - area.east, Math.max(-180 - area.west, dLng));
   return {
-    south: Math.max(-85, b.getSouth()),
-    west: Math.max(-180, b.getWest()),
-    north: Math.min(85, b.getNorth()),
-    east: Math.min(180, b.getEast()),
+    south: area.south + dLat,
+    north: area.north + dLat,
+    west: area.west + dLng,
+    east: area.east + dLng,
   };
 }
+const areaCorners = area => [
+  [area.north, area.west],
+  [area.north, area.east],
+  [area.south, area.east],
+  [area.south, area.west],
+];
+/* Sets the scan area (null takes it away), draws it and brings the numbers up to date. While a handle
+   is dragged (`dragging`), only the drawing and the size follow; saving and the estimate wait for the end. */
+function setScanArea(area, dragging = false) {
+  scanArea = cleanArea(area);
+  drawScanArea();
+  if (!dragging) store.set("area", scanArea);
+  updateAreaHint(dragging);
+}
+/* A handle: a small square (or the round move handle) that can be dragged, also by touch. */
+function areaHandle(className, title) {
+  return L.marker([0, 0], {
+    draggable: true,
+    keyboard: false,
+    title,
+    icon: L.divIcon({ className, iconSize: className === "area-move" ? [28, 28] : [18, 18] }),
+    zIndexOffset: 1000,
+  });
+}
+function drawScanArea() {
+  if (!map) return;
+  if (!scanArea) {
+    if (areaDrawing) areaDrawing.group.remove();
+    areaDrawing = null;
+    return;
+  }
+  if (!areaDrawing) {
+    const rectangle = L.rectangle(areaCorners(scanArea), {
+      weight: 2.5,
+      fillOpacity: 0.07,
+      bubblingMouseEvents: false,
+    });
+    const corners = [0, 1, 2, 3].map(i => {
+      const handle = areaHandle("area-handle", "Drag to resize the scan area");
+      // the corner opposite the one dragged stays where it is
+      handle.on("drag", () => {
+        const fixed = areaDrawing.corners[(i + 2) % 4].getLatLng(),
+          at = handle.getLatLng();
+        setScanArea({ south: fixed.lat, north: at.lat, west: fixed.lng, east: at.lng }, true);
+      });
+      handle.on("dragend", () => setScanArea(scanArea));
+      return handle;
+    });
+    const move = areaHandle("area-move", "Drag to move the scan area");
+    let from = null;
+    move.on("dragstart", () => (from = { area: scanArea, at: move.getLatLng() }));
+    move.on("drag", () => {
+      const at = move.getLatLng();
+      setScanArea(movedArea(from.area, at.lat - from.at.lat, at.lng - from.at.lng), true);
+    });
+    move.on("dragend", () => setScanArea(scanArea));
+    // With a mouse, the area itself can be dragged too.
+    rectangle.on("mousedown", e => {
+      const start = { area: scanArea, at: e.latlng };
+      map.dragging.disable();
+      const follow = m =>
+        setScanArea(movedArea(start.area, m.latlng.lat - start.at.lat, m.latlng.lng - start.at.lng), true);
+      map.on("mousemove", follow);
+      map.once("mouseup", () => {
+        map.off("mousemove", follow);
+        map.dragging.enable();
+        setScanArea(scanArea);
+      });
+    });
+    areaDrawing = { rectangle, corners, move, group: L.layerGroup([rectangle, ...corners, move]).addTo(map) };
+  }
+  const { rectangle, corners, move } = areaDrawing;
+  rectangle.setBounds(areaCorners(scanArea));
+  areaCorners(scanArea).forEach((corner, i) => corners[i].setLatLng(corner));
+  move.setLatLng([(scanArea.north + scanArea.south) / 2, (scanArea.east + scanArea.west) / 2]);
+}
+/* "Put the scan area here": the largest area the settings allow, around the middle of the map; the map
+   is moved so that all of it shows. */
+function placeScanArea() {
+  const c = map.getCenter();
+  setScanArea(
+    largestArea(
+      { lat: Math.max(-85, Math.min(85, c.lat)), lng: ((((c.lng + 180) % 360) + 360) % 360) - 180 },
+      setting("maxTiles"),
+    ),
+  );
+  showScanArea();
+}
+/* Moves the map so that the scan area shows whole, with room around it. */
+function showScanArea() {
+  if (scanArea) map.fitBounds(areaCorners(scanArea), { padding: [50, 50], animate: false });
+}
+function initScanArea() {
+  scanArea = cleanArea(store.get("area", null));
+  drawScanArea();
+  updateAreaHint();
+}
+$("place").onclick = placeScanArea;
+/* Raises "Largest area to scan" to the size of the scan area and starts the scan: offered when the area
+   was made larger than the settings allow. */
+$("raise").onclick = () => {
+  const n = scanArea ? tileCount(scanArea) : 0;
+  if (!n || n > MOST_TILES_EVER || run) return;
+  $("maxTiles").value = fmt(n);
+  store.set("maxTiles", n);
+  updateAreaHint();
+  scan();
+};
+
 /* Street View at a panorama, by its id: this opens hidden panoramas too. */
 const streetViewLink = f =>
   `https://www.google.com/maps/@?api=1&map_action=pano&pano=${encodeURIComponent(f.id)}&heading=${Math.round(f.heading || 0)}`;
@@ -874,6 +1023,7 @@ function paint() {
     $("fill").style.width = Math.round((100 * run.done) / Math.max(1, run.done + waiting)) + "%";
   }
   $("scan").disabled = !!run || !scanAllowed();
+  $("raise").disabled = !!run;
   $("check").disabled = !!run;
   // "Stop" is under the button that started the search.
   $("stop").hidden = !run || run.mode !== "scan";
@@ -1045,20 +1195,42 @@ const foundText = () => {
 };
 
 /* ---------- step 1: scanning an area ---------- */
-const scanAllowed = () => !!map && tileCount(shownArea()) <= setting("maxTiles");
-/* Says how large the area shown is, and why it cannot be scanned when it is too large. */
-function updateAreaHint() {
+const scanAllowed = () => !!map && !!scanArea && tileCount(scanArea) <= setting("maxTiles");
+/* An estimate is also made for an area larger than the settings allow, so that the visitor sees what it
+   would take before raising the limit. */
+const estimateAllowed = () => !!map && !!scanArea && tileCount(scanArea) <= MOST_TILES_EVER;
+/* Says how large the scan area is; when it is larger than the settings allow, offers to raise the limit
+   to its size. While a handle is dragged (`dragging`) the estimate waits. */
+function updateAreaHint(dragging = false) {
   if (!map) return;
-  const n = tileCount(shownArea()),
+  const n = scanArea ? tileCount(scanArea) : 0,
     most = setting("maxTiles");
-  $("areaHint").textContent =
-    n <= most
-      ? `The area shown is ${fmt(n)} map ${n === 1 ? "tile" : "tiles"}.`
-      : n > 100 * most
-        ? `Zoom in to scan: the area shown is far larger than the ${fmt(most)} map tiles allowed (see Settings).`
-        : `Zoom in to scan: the area shown is ${fmt(n)} map tiles, more than the ${fmt(most)} allowed (see Settings).`;
-  $("scan").title = n <= most ? "" : "Zoom in first: the area shown is too large";
-  scheduleEstimate();
+  const tiles = `${fmt(n)} map ${n === 1 ? "tile" : "tiles"}`;
+  $("areaHint").textContent = !scanArea
+    ? "No scan area yet. Move the map to the place you want to search, then put the scan area on it."
+    : n <= most
+      ? `The scan area is ${tiles}.`
+      : n <= MOST_TILES_EVER
+        ? `The scan area is ${tiles}, more than the ${fmt(most)} the settings allow.`
+        : `The scan area is ${tiles}: too large. At most ${fmt(MOST_TILES_EVER)} can be scanned; make it smaller.`;
+  // the area is drawn in amber while it is larger than the settings allow
+  if (areaDrawing) areaDrawing.rectangle.setStyle({ color: n > most ? "#b36b00" : "#14213d" });
+  $("place").textContent = scanArea ? "Move the scan area here" : "Put the scan area here";
+  $("place").classList.toggle("primary", !scanArea);
+  $("raise").hidden = !scanArea || n <= most || n > MOST_TILES_EVER;
+  $("raise").textContent = `Allow ${tiles} and scan`;
+  $("scan").hidden = !$("raise").hidden;
+  $("scan").title = !scanArea
+    ? "Put the scan area on the map first"
+    : n <= most
+      ? ""
+      : "The scan area is too large";
+  if (dragging) {
+    clearTimeout(estimateTimer);
+    estimateTurn++;
+    estimate = null;
+    $("estimate").textContent = "";
+  } else scheduleEstimate();
   paint();
 }
 $("goToButton").onclick = goTo;
@@ -1092,7 +1264,7 @@ function lineCells(tile, drawn, area, spacing) {
 }
 
 /* ---------- the estimate before a scan ---------- */
-/* How many requests a scan of the area shown will make, and how long it will take, shown above the
+/* How many requests a scan of the scan area will make, and how long it will take, shown above the
    button. A scan makes two requests for every tile (its list and its blue lines), two for every panorama
    it checks, and one for every piece of blue line without a known panorama.
    Measured on real scans and tile readings in December 2026 (open country, suburbs, Paris, Tokyo, Lagos,
@@ -1206,13 +1378,13 @@ function estimateKey(area) {
 function scheduleEstimate() {
   clearTimeout(estimateTimer);
   if (!map || run) return;
-  if (!scanAllowed()) {
+  if (!estimateAllowed()) {
     estimate = null;
     estimateTurn++;
     $("estimate").textContent = "";
     return;
   }
-  const area = shownArea(),
+  const area = scanArea,
     key = estimateKey(area);
   if (estimate && estimate.key === key) return;
   estimateTimer = setTimeout(async () => {
@@ -1223,7 +1395,8 @@ function scheduleEstimate() {
       const result = await estimateScan(area);
       if (turn !== estimateTurn) return; // the map has moved on
       estimate = { key, ...result };
-      text = `A scan will make about ${fmt(roundedRequests(result.requests))} requests to Google and take ${durationText(result.seconds)}.`;
+      // "would" for an area the settings do not allow yet
+      text = `A scan ${scanAllowed() ? "will" : "would"} make about ${fmt(roundedRequests(result.requests))} requests to Google and take ${durationText(result.seconds)}.`;
     } catch (error) {
       if (!(error instanceof NoAnswer)) throw error;
       if (turn !== estimateTurn) return;
@@ -1271,7 +1444,7 @@ function lineSpots(tile, drawn, area, spacing) {
 }
 $("scan").onclick = scan;
 async function scan() {
-  const area = shownArea();
+  const area = scanArea;
   const expected = estimate && estimate.key === estimateKey(area) ? estimate.requests : null;
   if (!scanAllowed() || !beginRun("scan", { area, estimate: expected })) return;
   clearTimeout(estimateTimer);
