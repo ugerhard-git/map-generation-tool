@@ -99,8 +99,13 @@ const LINE_REACH = 8;
    connection is gone, and going on would only pile up requests. */
 const MAX_FAILURES_IN_A_ROW = 8;
 const PANO_ID = /^[A-Za-z0-9_-]{22}$/;
+/* Any panorama id, also a visitor's photosphere: letters, digits, "-" and "_", of a sane length. */
+const ANY_PANO_ID = /^[A-Za-z0-9_-]{1,200}$/;
 /* The most panoramas checked from one text of links or one map file. */
 const MAX_IDS = 20000;
+/* The most panoramas one search checks around the given ones, whatever the settings multiply to (20,000
+   ids times a limit of 5,000 would be a hundred million): a search no one meant must end by itself. */
+const MOST_AROUND = 200000;
 /* Larger map files are refused before reading. */
 const MAX_FILE_BYTES = 100 * 1000 * 1000;
 /* The settings, each with its default and limits. */
@@ -297,7 +302,7 @@ function readPano(msg) {
   const id = at(msg, 1, 1),
     lat = at(msg, 5, 0, 1, 0, 2),
     lng = at(msg, 5, 0, 1, 0, 3);
-  if (typeof id !== "string" || !isLat(lat) || !isLng(lng)) return null;
+  if (typeof id !== "string" || !ANY_PANO_ID.test(id) || !isLat(lat) || !isLng(lng)) return null;
   const dateOf = d =>
     Number.isInteger(at(d, 0)) &&
     Number.isInteger(at(d, 1)) &&
@@ -354,9 +359,11 @@ function readPano(msg) {
    of lines nothing was found in. Reads "…!1s<id>!2e0…" (links copied from Google Maps), "pano=", "panoid="
    and "sv_pid=" (Google Arts & Culture), and a line that is just an id. */
 function idsFromText(text) {
-  const ids = [];
+  // A Set, and no more than MAX_IDS: a pasted text of a million lines must not freeze the page.
+  const ids = new Set();
   let unread = 0;
   for (const raw of String(text).split(/\r?\n/)) {
+    if (ids.size >= MAX_IDS) break;
     let line = raw.trim();
     if (!line) continue;
     try {
@@ -367,24 +374,27 @@ function idsFromText(text) {
       line.match(/!1s([A-Za-z0-9_-]{22})(?![A-Za-z0-9_-])/) ||
       line.match(/[?&](?:pano|panoid|sv_pid)=([A-Za-z0-9_-]{22})(?![A-Za-z0-9_-])/);
     if (!m) unread++;
-    else if (!ids.includes(m[1])) ids.push(m[1]);
+    else ids.add(m[1]);
   }
-  return { ids: ids.slice(0, MAX_IDS), unread };
+  return { ids: [...ids], unread };
 }
 /* The panorama ids of the locations of a map-making.app map file (its text): { ids, without } with the
-   number of locations that have no id of Google's own kind. Throws when the text is not such a file. */
+   number of locations that have no id of Google's own kind, and `over`, those left out because
+   MAX_IDS were reached. Throws when the text is not such a file. */
 function idsFromMapFile(text) {
   const data = JSON.parse(text);
   const locations = Array.isArray(data) ? data : data && data.customCoordinates;
   if (!Array.isArray(locations)) throw new Error("not a map file");
-  const ids = [];
-  let without = 0;
+  const ids = new Set();
+  let without = 0,
+    over = 0;
   for (const location of locations) {
     const id = location && location.panoId;
     if (typeof id !== "string" || !PANO_ID.test(id)) without++;
-    else if (!ids.includes(id)) ids.push(id);
+    else if (ids.size < MAX_IDS) ids.add(id);
+    else if (!ids.has(id)) over++;
   }
-  return { ids, without };
+  return { ids: [...ids], without, over };
 }
 /* A position from what the visitor typed into "Go to": "34.07, -118.6" or a Google Maps link
    ("…/@34.07,-118.6,17z…", "…!3d34.07!4d-118.6…"). null when none is found. */
@@ -421,6 +431,9 @@ const BLUE_LINES =
   "https://maps.googleapis.com/maps/vt?pb=!1m7!8m6!1m3!1i{z}!2i{x}!3i{y}!2i9!3x1!2m8!1e2!2ssvv!4m2!1scc!2s*211m3*211e2*212b1*213e2*212b1*214b1!4m2!1ssvl!2s*211b0*212b1!3m8!2sen!3sus!5e1105!12m4!1e68!2m2!1sset!2sRoadmap!4e0!5m4!1e0!8m2!1e1!1e1!6m6!1e12!2i2!11e0!39b0!44e0!50e0";
 const blueLineUrl = (x, y) => BLUE_LINES.replace("{z}", TILE_ZOOM).replace("{x}", x).replace("{y}", y);
 
+/* Every request to Google goes without cookies and without saying which page it comes from. (The
+   browser still names this site in the "Origin" of a request, which cannot be switched off.) */
+const REQUEST = { credentials: "omit", referrerPolicy: "no-referrer" };
 /* A request without an answer: the search counts the panorama as "could not be checked". */
 class NoAnswer extends Error {}
 let failuresInARow = 0;
@@ -431,16 +444,16 @@ async function ask(url, body) {
     if (attempt) await wait(2000);
     counts.requests++;
     try {
-      const response = await fetch(
-        url,
-        body === undefined
+      const response = await fetch(url, {
+        ...REQUEST,
+        ...(body === undefined
           ? {}
           : {
               method: "POST",
               headers: { "Content-Type": "application/json+protobuf" },
               body: JSON.stringify(body),
-            },
-      );
+            }),
+      });
       if (response.ok) {
         failuresInARow = 0;
         return response;
@@ -635,7 +648,14 @@ function initMap() {
     maxZoom: 19,
     attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
   }).addTo(map);
-  L.tileLayer(BLUE_LINES, { maxZoom: 19, opacity: 0.6, attribution: "Blue lines © Google" }).addTo(map);
+  // Google's pictures of the blue lines are asked for without cookies and without naming this page.
+  L.tileLayer(BLUE_LINES, {
+    maxZoom: 19,
+    opacity: 0.6,
+    attribution: "Blue lines © Google",
+    crossOrigin: "anonymous",
+    referrerPolicy: "no-referrer",
+  }).addTo(map);
   scanned = L.layerGroup().addTo(map);
   for (const kind of Object.keys(KINDS)) {
     layers[kind] = L.layerGroup();
@@ -834,14 +854,19 @@ function drawFinding(f) {
     ...facts.map(text => makeElement("div", { className: "facts" }, text)),
     makeElement(
       "a",
-      { className: "sv", href: f.id ? streetViewLink(f) : mapsLink(f), target: "_blank", rel: "noopener" },
+      {
+        className: "sv",
+        href: f.id ? streetViewLink(f) : mapsLink(f),
+        target: "_blank",
+        rel: "noopener noreferrer",
+      },
       f.id ? "Open in Street View" : "Open Google Maps here",
     ),
     ...(f.artsPage
       ? [
           makeElement(
             "a",
-            { className: "arts", href: artsLink(f.artsPage), target: "_blank", rel: "noopener" },
+            { className: "arts", href: artsLink(f.artsPage), target: "_blank", rel: "noopener noreferrer" },
             "Its Arts & Culture page",
           ),
         ]
@@ -1555,12 +1580,14 @@ $("mapFile").addEventListener("change", async () => {
   showError("");
   try {
     if (file.size > MAX_FILE_BYTES) throw new Error("too large");
-    const { ids, without } = idsFromMapFile(await file.text());
+    const { ids, without, over } = idsFromMapFile(await file.text());
     const field = $("links");
     field.value = (field.value.trim() ? field.value.trim() + "\n" : "") + ids.join("\n");
     $("mapFileInfo").textContent =
       `${fmt(ids.length)} ${ids.length === 1 ? "panorama" : "panoramas"} added` +
-      (without ? `; ${fmt(without)} locations have no panorama id of Google's own kind.` : ".");
+      (without ? `; ${fmt(without)} locations have no panorama id of Google's own kind` : "") +
+      (over ? `; ${fmt(over)} more were left out, as at most ${fmt(MAX_IDS)} are checked at a time` : "") +
+      ".";
   } catch {
     $("mapFileInfo").textContent = "";
     showError("This file could not be read. Choose a map file exported from map-making.app (JSON).");
@@ -1573,7 +1600,7 @@ async function checkLinks() {
     return showError(
       "No panorama id found. Paste Google Maps links of a Street View, or ids, one per line. Short links (maps.app.goo.gl) cannot be read here.",
     );
-  const budget = $("around").checked ? ids.length * setting("islandLimit") : 0;
+  const budget = $("around").checked ? Math.min(MOST_AROUND, ids.length * setting("islandLimit")) : 0;
   if (!beginRun("links", { budget })) return;
   if (unread)
     showError(

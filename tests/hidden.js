@@ -2,7 +2,7 @@
 // undocumented addresses are simulated here from a small made-up world in one map tile: where panoramas
 // are, which of them a click finds, which a tile's list has, and where blue lines are drawn.
 const { chromium } = require("./pw.js");
-const { HIDDEN_COVERAGE, isSite, serveSite, DIST } = require("./site.js");
+const { SPLIT, HIDDEN_COVERAGE, isSite, serveSite, DIST } = require("./site.js");
 const fs = require("fs"),
   path = require("path"),
   zlib = require("zlib");
@@ -114,7 +114,9 @@ const emptyTile = png(() => false);
   const ctx = await b.newContext({ viewport: { width: 1360, height: 860 }, acceptDownloads: true });
   const p = await ctx.newPage();
   const errors = [],
-    hosts = new Set();
+    hosts = new Set(),
+    // what the requests to Google carried besides their address
+    told = { referer: 0, cookie: 0, google: 0 };
   let unanswered = "";
   p.on("pageerror", e => errors.push(String(e)));
   p.on("console", m => /Content Security/.test(m.text()) && errors.push(m.text()));
@@ -134,6 +136,12 @@ const emptyTile = png(() => false);
     if (isSite(u)) return serveSite(r);
     const url = new URL(u);
     hosts.add(url.host);
+    if (/google/.test(url.host)) {
+      const headers = r.request().headers();
+      told.google++;
+      if (headers.referer) told.referer++;
+      if (headers.cookie) told.cookie++;
+    }
     if (r.request().method() === "OPTIONS")
       return r.fulfill({
         status: 204,
@@ -1009,6 +1017,109 @@ const emptyTile = png(() => false);
     (await p.evaluate(() => scanArea)) === null && /^No scan area yet/.test(await p.textContent("#areaHint")),
     "a tampered saved area is left out",
   );
+
+  // ---------- security ----------
+  ok(
+    told.google > 100 && told.referer === 0 && told.cookie === 0,
+    `the ${told.google} requests to Google carried no cookies and did not name the page they came from`,
+  );
+  const scriptSrc = /script-src ([^;]*)/.exec(policy)[1].trim();
+  ok(
+    // (in the split build the scripts are files of the site itself)
+    (SPLIT ? scriptSrc === "'self'" : /^('sha256-[A-Za-z0-9+/=]+'\s?){3}$/.test(scriptSrc)) &&
+      /base-uri 'none'/.test(policy) &&
+      /form-action 'none'/.test(policy) &&
+      /object-src 'none'/.test(policy) &&
+      !/connect-src[^;]*'self'/.test(policy),
+    "the policy runs only the page's own scripts, and locks base address, forms and plugins",
+  );
+  ok(
+    (await p.evaluate(
+      () =>
+        [...document.querySelectorAll("*")].filter(
+          el =>
+            [...el.attributes].some(a => /^on/i.test(a.name)) ||
+            /^\s*javascript:/i.test(el.getAttribute("href") || ""),
+        ).length,
+    )) === 0,
+    "no element has an inline event handler or a javascript: address",
+  );
+  ok(
+    await p.evaluate(() => {
+      drawFinding({ kind: "link", id: "x".repeat(22), lat: 1, lng: 1, artsPage: "page0001", artsTitle: "t" });
+      const made = layers.link.getLayers().pop();
+      const links = [...made.getPopup().getContent().querySelectorAll("a")];
+      made.remove();
+      return (
+        links.length === 2 &&
+        links.every(
+          a =>
+            a.rel === "noopener noreferrer" &&
+            /^https:\/\/(www\.google\.com|artsandculture\.google\.com)\//.test(a.href),
+        )
+      );
+    }),
+    "links that open another site give it no handle on this page and do not name it",
+  );
+  // A very long list of ids is cut at the limit, quickly, instead of freezing the page.
+  const many = await p.evaluate(() => {
+    const id = n => ("p" + n).padEnd(22, "_");
+    const start = performance.now();
+    const text = idsFromText(Array.from({ length: 300000 }, (x, n) => id(n % 150000)).join("\n"));
+    const file = idsFromMapFile(
+      JSON.stringify({
+        customCoordinates: Array.from({ length: 60000 }, (x, n) => ({ panoId: id(n % 50000) })),
+      }),
+    );
+    return {
+      text: text.ids.length,
+      file: file.ids.length,
+      over: file.over,
+      ms: performance.now() - start,
+      around: MOST_AROUND,
+      most: MAX_IDS,
+    };
+  });
+  ok(
+    many.text === many.most &&
+      many.file === many.most &&
+      many.over === 30000 &&
+      many.ms < 4000 &&
+      many.around === 200000,
+    `a huge list of ids is cut at ${many.most}, in ${Math.round(many.ms)} ms`,
+  );
+  ok(
+    (await p.evaluate(() =>
+      [
+        [0, [2, "a".repeat(22)], 0, 0, 0, [[0, [[0, 0, 1, 2]]]]],
+        [0, [2, "<img src=x onerror=alert(1)>"], 0, 0, 0, [[0, [[0, 0, 1, 2]]]]],
+        [0, [2, "a".repeat(500)], 0, 0, 0, [[0, [[0, 0, 1, 2]]]]],
+      ]
+        .map(msg => readPano(msg) !== null)
+        .join(),
+    )) === "true,false,false",
+    "a panorama whose id is not an id is not read at all",
+  );
+  // Inside another site's page, only the notice shows.
+  const outer = await ctx.newPage();
+  await outer.route("**/*", r => {
+    const u = r.request().url();
+    if (isSite(u)) return serveSite(r);
+    if (u.startsWith("https://other.example/"))
+      return r.fulfill({
+        contentType: "text/html",
+        body: `<iframe src="${HIDDEN_COVERAGE}" width="900" height="700"></iframe>`,
+      });
+    return r.fulfill({ status: 204, body: "" });
+  });
+  await outer.goto("https://other.example/");
+  const framed = outer.frames().find(f => f.url() === HIDDEN_COVERAGE);
+  await framed.waitForSelector("#framed:not([hidden])");
+  ok(
+    (await framed.isHidden(".app")) && (await framed.evaluate(() => map === null && FRAMED === true)),
+    "in a frame of another site, the app stays hidden and only the notice shows",
+  );
+  await outer.close();
 
   const allowed = ["tile.openstreetmap.org", "maps.googleapis.com", "www.google.com"];
   ok(
