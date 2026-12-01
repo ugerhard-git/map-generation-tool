@@ -710,6 +710,10 @@ const emptyTile = png(() => false);
     await p.mouse.move(x + dx, y + dy, { steps: 4 });
     await p.mouse.up();
   };
+  // A popup left open by the checks above could lie over the spots dragged here (its size depends on
+  // the machine's fonts), so it is closed first.
+  await p.evaluate(() => map.closePopup());
+  await p.waitForFunction(() => document.querySelectorAll(".leaflet-popup").length === 0);
   const areaNow = () => p.evaluate(() => ({ ...scanArea, tiles: tileCount(scanArea) }));
   const before = await areaNow();
   await drag(".area-move", 40, 0);
