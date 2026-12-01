@@ -87,7 +87,7 @@
             </button>
           </h2>
           <div class="labelrow">
-            <p class="hint">Tick what the map shows and the map file gets.</p>
+            <p class="hint">Only ticked kinds are on the map and in the map file.</p>
             <button type="button" class="help" data-help="kinds" aria-label="Help: the kinds of findings">
               ?
             </button>
@@ -345,7 +345,10 @@
           a spot, not a panorama, so it is not in the map file. Its dot links to Google Maps at that spot.
         </dd>
         <dt>No longer exists</dt>
-        <dd>Only for links and ids you give: Google no longer has this panorama. Not in the map file.</dd>
+        <dd>
+          Only for panoramas you give under "Expert": Google no longer has this panorama. Not in the map file,
+          and listed only once there is one.
+        </dd>
       </dl>
       <p>
         Everything else is <b>ordinary</b>: a click opens it and a blue line is drawn. Ordinary panoramas are
@@ -572,8 +575,11 @@
       <h2>The results and the map file</h2>
       <h3>The list</h3>
       <p>
-        "What was found" lists each kind with its colour on the map and the number found. Untick a kind to
-        take it off the map and out of the map file.
+        "What was found" lists each kind with its colour on the map and the number found. Only ticked kinds
+        are on the map and in the map file. At first, "Listed only" and "Direct link only" are ticked: the
+        panoramas that neither a click nor a blue line leads to. The other kinds are counted all the same;
+        tick them to see them. Your ticks are remembered. "No longer exists" is listed only once a search
+        under "Expert" has found one.
         <button type="button" class="linkbtn" data-help-link="kinds">What the kinds mean</button>
       </p>
       <h3>The dots</h3>
