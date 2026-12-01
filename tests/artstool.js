@@ -1,6 +1,7 @@
 // tools/arts-and-culture.js, which collects Google Arts & Culture's Street View panoramas. No browser and
 // no network: the tool is given a made-up site (a sitemap index, sitemap files and pages) to read.
 const {
+  fromAllowedSite,
   readSitemap,
   readPage,
   cleanTitle,
@@ -92,6 +93,29 @@ const quick = { pause: 0 };
     "titles are cut and cleaned",
   );
 
+  ok(
+    fromAllowedSite("https://artsandculture.google.com/streetview/x/abc123") &&
+      fromAllowedSite("https://www.gstatic.com/culturalinstitute/sitemaps/x.xml") &&
+      ![
+        "https://www.google.com/sorry/index",
+        "http://artsandculture.google.com/streetview/x",
+        "https://artsandculture.google.com.evil.example/",
+        "https://evil.example/?https://artsandculture.google.com/",
+        "http://169.254.169.254/latest/meta-data/",
+        "not an address",
+      ].some(fromAllowedSite),
+    "after a redirect, only the site's own addresses are read",
+  );
+  ok(
+    summarize({
+      data: { places: [], without: [] },
+      added: [["page0001", pano("x"), "@someone see http://evil.example `x` [a](b)", ""]],
+      removed: [],
+      failed: 0,
+    }).includes("- `@someone see http://evil.example 'x' [a](b)` ("),
+    "in the summary a title is written as code: no mention, link or formatting can come of it",
+  );
+
   // ---------- the first import ----------
   const pages = {};
   for (let i = 0; i < 30; i++)
@@ -148,7 +172,7 @@ const quick = { pause: 0 };
   const summary = summarize(second);
   ok(
     /### Added \(2\)/.test(summary) &&
-      summary.includes("A \\*new\\* \\[place\\]") &&
+      summary.includes("`A *new* [place]`") &&
       /### Removed \(1\)/.test(summary) &&
       summary.includes("Place 7"),
     "the summary lists what was added and removed, titles as plain text",

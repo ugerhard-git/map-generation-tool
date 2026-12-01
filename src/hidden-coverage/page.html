@@ -512,7 +512,8 @@
       <p>
         "Add the panoramas of a map file" reads a map-making.app map file (JSON) and adds the panorama id of
         each of its locations to the field. The file is read in your browser and never uploaded. Locations
-        without an id of Google's own kind are left out and counted.
+        without an id of Google's own kind are left out and counted, and so are those beyond the 20,000 that
+        are checked at a time.
       </p>
       <p>
         With a large map file, consider switching off "Also check the hidden panoramas next to each", or the
@@ -667,7 +668,8 @@
       </p>
       <p>
         A museum tour has a few dozen panoramas, a hidden road can have thousands. Raise the limit when a
-        group looks cut off on the map. 300 to start with; 1 to 5,000.
+        group looks cut off on the map. 300 to start with; 1 to 5,000. Whatever the numbers multiply to, one
+        search checks at most 200,000 panoramas this way.
       </p>
     </template>
     <template id="help-limits">

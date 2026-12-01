@@ -38,6 +38,16 @@ const SITEMAP_INDEX =
 const SITEMAP_FILE =
   /^https:\/\/www\.gstatic\.com\/culturalinstitute\/sitemaps\/artsandculture_google_com\/sitemap-\d{1,5}\.xml$/;
 const PAGE_ADDRESS = "https://artsandculture.google.com/streetview/";
+/* The sites whose text is read, also after a redirect. */
+const ALLOWED_HOSTS = ["artsandculture.google.com", "www.gstatic.com"];
+function fromAllowedSite(address) {
+  try {
+    const url = new URL(address);
+    return url.protocol === "https:" && ALLOWED_HOSTS.includes(url.host);
+  } catch {
+    return false;
+  }
+}
 const PAGE_ID = /^[A-Za-z0-9_-]{6,40}$/;
 /* A panorama of Google's own: visitors' photospheres have longer ids. */
 const PANO_ID = /^[A-Za-z0-9_-]{22}$/;
@@ -229,9 +239,10 @@ async function update(before, { fetchText, today, all = false, pause = PAUSE_AFT
   return { data, changed, added, removed, failed };
 }
 /* What changed, in Markdown, for the update pull request. Titles come from the site: they are written as
-   plain text, with the characters Markdown reads as formatting escaped. */
+   code, so that nothing in them becomes a link, a mention of a person or formatting. */
 function summarize({ data, added, removed, failed }) {
-  const plain = text => text.replace(/[\\`*_{}[\]()#+!|<>~@]/g, "\\$&");
+  // as code: GitHub then shows it letter for letter, and makes no link, mention or formatting of it
+  const plain = text => "`" + text.replace(/`/g, "'") + "`";
   const list = places =>
     places
       .slice(0, 60)
@@ -270,6 +281,8 @@ async function fetchFromSite(address) {
         signal: AbortSignal.timeout(120000),
       });
       if (!response.ok) throw new Error(`${response.status} for ${address}`);
+      // A redirect may only lead to the site itself: the text of any other address is not read.
+      if (!fromAllowedSite(response.url)) throw new Error(`${address} was redirected to another site`);
       return await response.text();
     } catch (error) {
       last = error;
@@ -329,6 +342,7 @@ async function main() {
 
 if (require.main === module) main();
 module.exports = {
+  fromAllowedSite,
   readIndex,
   readSitemap,
   readPage,
