@@ -68,21 +68,101 @@
           <button type="button" class="btn primary go" id="scan">Scan the area shown</button>
         </section>
 
-        <!-- Step 2: checking links (app.js: step 2) -->
-        <section class="step" id="stepLinks">
+        <button type="button" class="btn stop" id="stop" hidden>Stop</button>
+        <div class="msg error" id="error" role="alert" hidden></div>
+
+        <!-- Step 2: what was found (app.js: results) -->
+        <section class="step" id="stepFound">
           <h2>
-            <span class="n">2</span>Or check panoramas you know
+            <span class="n">2</span>What was found
             <button
               type="button"
               class="help"
-              data-help="links"
-              aria-label="Help: checking panoramas you know"
+              data-help="results"
+              aria-label="Help: the results and the map file"
             >
               ?
             </button>
           </h2>
+          <div class="labelrow">
+            <p class="hint">Tick what the map shows and the map file gets.</p>
+            <button type="button" class="help" data-help="kinds" aria-label="Help: the kinds of findings">
+              ?
+            </button>
+          </div>
+          <ul class="kinds" id="kinds"></ul>
+          <p class="hint" id="ordinary"></p>
+        </section>
+
+        <!-- Settings (app.js: settings) -->
+        <section class="step" id="stepSettings">
+          <h2><span class="n">3</span>Settings</h2>
           <div class="field">
-            <label for="links">Google Maps links or panorama ids, one per line</label>
+            <div class="labelrow">
+              <label for="spacing">Check one panorama every</label>
+              <button
+                type="button"
+                class="help"
+                data-help="spacing"
+                aria-label="Help: how many panoramas are checked"
+              >
+                ?
+              </button>
+            </div>
+            <div class="unit">
+              <input type="text" inputmode="numeric" autocomplete="off" id="spacing" /><span>m</span>
+            </div>
+            <p class="hint">Smaller finds more and takes longer.</p>
+          </div>
+          <div class="field">
+            <div class="labelrow">
+              <label for="maxTiles">Largest area to scan</label>
+              <button type="button" class="help" data-help="maxTiles" aria-label="Help: the largest area">
+                ?
+              </button>
+            </div>
+            <div class="unit">
+              <input type="text" inputmode="numeric" autocomplete="off" id="maxTiles" /><span>map tiles</span>
+            </div>
+            <p class="hint">Each map tile is about 300 m wide.</p>
+          </div>
+          <div class="field">
+            <div class="labelrow">
+              <label for="parallel">Requests to Google at the same time</label>
+              <button
+                type="button"
+                class="help"
+                data-help="parallel"
+                aria-label="Help: requests at the same time"
+              >
+                ?
+              </button>
+            </div>
+            <div class="unit">
+              <input type="text" inputmode="numeric" autocomplete="off" id="parallel" /><span>requests</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Expert: checking panoramas you already know, by link, id, map file or from Google Arts &
+             Culture (app.js: expert). Closed until asked for: the main use is scanning an area. -->
+        <details class="more" id="expert">
+          <summary>
+            <span class="more-title">Expert</span>
+            <span class="more-sum">Check panoramas you already know</span>
+          </summary>
+          <div class="field">
+            <div class="labelrow">
+              <label for="links">Google Maps links or panorama ids, one per line</label>
+              <button
+                type="button"
+                class="help"
+                data-help="links"
+                aria-label="Help: checking panoramas you know"
+              >
+                ?
+              </button>
+            </div>
             <textarea id="links" rows="4" spellcheck="false"></textarea>
             <p class="hint">
               Short links (maps.app.goo.gl) cannot be read here: open them and copy the long address. A
@@ -94,7 +174,7 @@
             <input type="file" id="mapFile" accept=".json,application/json" class="visually-hidden" />
             <span class="hint" id="mapFileInfo" role="status"></span>
           </p>
-          <!-- The panoramas of Google Arts & Culture, from the build's data (app.js: step 2) -->
+          <!-- The panoramas of Google Arts & Culture, from the build's data (app.js: expert) -->
           <div class="field">
             <div class="labelrow">
               <label for="artsSince">Google Arts &amp; Culture</label>
@@ -128,77 +208,6 @@
               ?
             </button>
           </div>
-          <button type="button" class="btn primary go" id="check">Check these panoramas</button>
-        </section>
-
-        <button type="button" class="btn stop" id="stop" hidden>Stop</button>
-        <div class="msg error" id="error" role="alert" hidden></div>
-
-        <!-- Step 3: what was found (app.js: results) -->
-        <section class="step" id="stepFound">
-          <h2>
-            <span class="n">3</span>What was found
-            <button
-              type="button"
-              class="help"
-              data-help="results"
-              aria-label="Help: the results and the map file"
-            >
-              ?
-            </button>
-          </h2>
-          <div class="labelrow">
-            <p class="hint">Tick what the map shows and the map file gets.</p>
-            <button type="button" class="help" data-help="kinds" aria-label="Help: the kinds of findings">
-              ?
-            </button>
-          </div>
-          <ul class="kinds" id="kinds"></ul>
-          <p class="hint" id="ordinary"></p>
-        </section>
-
-        <!-- Settings (app.js: settings) -->
-        <section class="step" id="stepSettings">
-          <h2><span class="n">4</span>Settings</h2>
-          <div class="field">
-            <div class="labelrow">
-              <label for="spacing">Check one panorama every</label>
-              <button
-                type="button"
-                class="help"
-                data-help="spacing"
-                aria-label="Help: how many panoramas are checked"
-              >
-                ?
-              </button>
-            </div>
-            <input type="number" id="spacing" min="10" max="200" step="5" /> <span class="unit">m</span>
-            <p class="hint">Smaller finds more and takes longer.</p>
-          </div>
-          <div class="field">
-            <div class="labelrow">
-              <label for="maxTiles">Largest area to scan</label>
-              <button type="button" class="help" data-help="maxTiles" aria-label="Help: the largest area">
-                ?
-              </button>
-            </div>
-            <input type="number" id="maxTiles" min="1" max="5000" step="1" />
-            <span class="unit">map tiles (each about 300 m wide)</span>
-          </div>
-          <div class="field">
-            <div class="labelrow">
-              <label for="parallel">Requests to Google at the same time</label>
-              <button
-                type="button"
-                class="help"
-                data-help="parallel"
-                aria-label="Help: requests at the same time"
-              >
-                ?
-              </button>
-            </div>
-            <input type="number" id="parallel" min="1" max="12" step="1" />
-          </div>
           <div class="field">
             <div class="labelrow">
               <label for="islandLimit">Panoramas to check around each link</label>
@@ -211,9 +220,15 @@
                 ?
               </button>
             </div>
-            <input type="number" id="islandLimit" min="1" max="5000" step="1" />
+            <div class="unit">
+              <input type="text" inputmode="numeric" autocomplete="off" id="islandLimit" /><span
+                >panoramas</span
+              >
+            </div>
           </div>
-        </section>
+          <button type="button" class="btn primary go" id="check">Check these panoramas</button>
+          <button type="button" class="btn stop" id="stopLinks" hidden>Stop</button>
+        </details>
       </div>
 
       <!--SHARED stage.html-->
@@ -272,7 +287,8 @@
           <button type="button" class="linkbtn" data-help-link="scan">How a scan works</button>
         </li>
         <li>
-          <b>Check panoramas you know</b> when you already have links, panorama ids or a map file.
+          <b>Check panoramas you know</b>, under "Expert" at the bottom of the panel, when you already have
+          links, panorama ids or a map file.
           <button type="button" class="linkbtn" data-help-link="links">What you can paste</button>
         </li>
       </ul>
@@ -380,7 +396,7 @@
       </p>
       <p>
         A scan cannot find "Direct link only" panoramas unless a panorama in the area names them. For those,
-        use "Check panoramas you know".
+        open "Expert" at the bottom of the panel and check them by their links.
       </p>
     </template>
     <template id="help-estimate">
@@ -433,7 +449,12 @@
       <p>No estimate is made while the area is too large to scan.</p>
     </template>
     <template id="help-links">
-      <h2>Check panoramas you know</h2>
+      <h2>Expert: check panoramas you know</h2>
+      <p>
+        The main use of this tool is scanning an area. "Expert", at the bottom of the panel, is for when you
+        already have panoramas and want to know which of them are hidden, or want to find the rest of a hidden
+        group from one link.
+      </p>
       <p>
         Paste what you have, one per line, and press "Check these panoramas". Each panorama is checked and
         sorted into its kind; ordinary ones are only counted.
@@ -514,7 +535,7 @@
       </p>
       <p>
         The search only goes on from hidden panoramas, never from ordinary ones, so it stays inside the group.
-        It stops at the limit under Settings, "Panoramas to check around each link".
+        It stops at the limit set below it, "Panoramas to check around each link".
       </p>
       <p>
         Untick it to check only the panoramas you gave: to see which locations of a map file are hidden, for

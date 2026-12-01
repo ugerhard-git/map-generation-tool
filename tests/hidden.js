@@ -187,6 +187,63 @@ const emptyTile = png(() => false);
     "nothing found yet: no download, no Stop, no error",
   );
   ok((await p.$$("#kinds li")).length === 6, "six kinds are listed");
+  // The steps are about scanning an area; checking known panoramas is in "Expert", closed at first.
+  ok(
+    (await p.$$eval(".panel .step h2", h =>
+      h.map(x => x.textContent.replace(/\s+/g, " ").trim().replace(/ \?$/, "")).join("|"),
+    )) === "1Scan an area|2What was found|3Settings" &&
+      (await p.evaluate(() => !document.getElementById("expert").open)) &&
+      (await p.isHidden("#links")) &&
+      (await p.isHidden("#check")) &&
+      (await p.evaluate(() => {
+        const panel = document.querySelector(".panel");
+        return (
+          panel.lastElementChild.id === "expert" &&
+          document.getElementById("expert").contains(document.getElementById("islandLimit"))
+        );
+      })),
+    '"Expert" is the last section of the panel, closed, with the links, the lists and their limit inside',
+  );
+  // The setting fields are the other tools' fields: text fields with their unit inside, the same look.
+  const fields = await p.evaluate(() => {
+    const look = el => {
+      const s = getComputedStyle(el);
+      return [
+        s.borderTopWidth,
+        s.borderTopColor,
+        s.borderRadius,
+        s.paddingTop,
+        s.paddingLeft,
+        s.fontSize,
+        s.backgroundColor,
+        el.type,
+      ].join();
+    };
+    return {
+      same: Object.keys(SETTINGS).every(
+        name => look(document.getElementById(name)) === look(document.getElementById("goTo")),
+      ),
+      units: Object.keys(SETTINGS)
+        .map(name => document.querySelector(`.unit > #${name} + span`)?.textContent)
+        .join(),
+      wide:
+        document.getElementById("spacing").offsetWidth ===
+        document.getElementById("goTo").parentElement.offsetWidth,
+      numberFields: document.querySelectorAll('input[type="number"]').length,
+    };
+  });
+  await p.click("#expert summary");
+  ok(
+    (await p.isVisible("#links")) && (await p.isVisible("#check")) && (await p.isVisible("#islandLimit")),
+    "a click on its title opens it",
+  );
+  ok(
+    fields.same &&
+      fields.units === "m,map tiles,requests,panoramas" &&
+      fields.wide &&
+      fields.numberFields === 0,
+    "the setting fields look like the other tools' fields, each with its unit: " + JSON.stringify(fields),
+  );
   const html = fs.readFileSync(path.join(DIST, "hidden-coverage/index.nokey.html"), "utf8");
   const policy = html.match(/Content-Security-Policy" content="([^"]*)"/)[1];
   ok(
@@ -619,7 +676,7 @@ const emptyTile = png(() => false);
   );
   await p.check("#kinds li:nth-child(3) input");
 
-  // ---------- step 2: checking links ----------
+  // ---------- expert: checking links ----------
   await p.click("#clear");
   ok((await p.textContent("#count")) === "0" && (await p.isDisabled("#clear")), "Clear empties the results");
   unanswered = id("noAnswer");
@@ -703,6 +760,20 @@ const emptyTile = png(() => false);
   ok(/No panorama id found/.test(await p.textContent("#error")), "text without any id starts nothing");
 
   // ---------- saved settings ----------
+  await p.fill("#maxTiles", "2500");
+  await p.dispatchEvent("#maxTiles", "change");
+  const shown = await p.inputValue("#maxTiles");
+  await p.fill("#maxTiles", "1 200");
+  await p.dispatchEvent("#maxTiles", "change");
+  ok(
+    shown === "2,500" &&
+      (await p.inputValue("#maxTiles")) === "1,200" &&
+      (await p.evaluate(() => localStorage.getItem("hidden.maxTiles") + "," + setting("maxTiles"))) ===
+        "1200,1200",
+    "numbers are shown with thousands separators, and read with or without them",
+  );
+  await p.fill("#maxTiles", "150");
+  await p.dispatchEvent("#maxTiles", "change");
   await p.fill("#spacing", "5");
   await p.dispatchEvent("#spacing", "change");
   ok(
