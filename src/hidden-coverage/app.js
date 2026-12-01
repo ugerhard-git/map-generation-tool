@@ -27,7 +27,7 @@
 //   to each (that is how "line" panoramas are found: no list has them, but their neighbours name them).
 //   Last, blue lines with no known panorama near them are asked for their nearest panorama ("ghost").
 //
-//   Check links (step 2): each panorama id found in the pasted text (or added from a map-making.app map
+//   Check links ("Expert", a section at the bottom of the panel that is closed until asked for): each panorama id found in the pasted text (or added from a map-making.app map
 //   file) is checked, and from every hidden one the search goes on to the panoramas next to it, up to a
 //   limit, so one link uncovers its whole group. That can be switched off, to check only what was given.
 //
@@ -45,7 +45,7 @@
 // on, or null) and `counts`.
 //
 // Google Arts & Culture: the build puts in `ARTS`, the Street View pages of artsandculture.google.com with
-// their panoramas (made monthly by tools/arts-and-culture.js). Step 2 can add them to the field, all or
+// their panoramas (made monthly by tools/arts-and-culture.js). "Expert" can add them to the field, all or
 // only those first seen since a month; a finding from that list shows the page's title and a link to it.
 //
 // Saved in the browser (localStorage, "hidden." + name): `spacing`, `maxTiles`, `parallel`,
@@ -181,6 +181,8 @@ const makeElement = (tag, props = {}, ...kids) => {
 /* A whole number within a setting's limits, or its default when the value is not a number. */
 function cleanSetting(name, value) {
   const s = SETTINGS[name];
+  // As typed into a field: thousands separators and spaces are left out ("5,000", "5 000", "5.000").
+  if (typeof value === "string") value = value.replace(/[\s,.'’]/g, "");
   const n = Math.round(Number(value));
   return Number.isFinite(n) && value !== "" && value !== null
     ? Math.min(s.max, Math.max(s.min, n))
@@ -606,9 +608,10 @@ function openHelp(topic) {
 /* ---------- settings ---------- */
 const setting = name => cleanSetting(name, $(name).value);
 for (const name of Object.keys(SETTINGS)) {
-  $(name).value = cleanSetting(name, store.get(name, SETTINGS[name].default));
+  // Shown with thousands separators, as in the other tools ("5,000").
+  $(name).value = fmt(cleanSetting(name, store.get(name, SETTINGS[name].default)));
   $(name).addEventListener("change", () => {
-    $(name).value = setting(name);
+    $(name).value = fmt(setting(name));
     store.set(name, setting(name));
     updateAreaHint();
   });
@@ -872,7 +875,9 @@ function paint() {
   }
   $("scan").disabled = !!run || !scanAllowed();
   $("check").disabled = !!run;
-  $("stop").hidden = !run;
+  // "Stop" is under the button that started the search.
+  $("stop").hidden = !run || run.mode !== "scan";
+  $("stopLinks").hidden = !run || run.mode !== "links";
 }
 
 /* ---------- run ---------- */
@@ -928,10 +933,12 @@ function stopRun(errorText) {
   jobs.length = 0;
   if (errorText) showError(errorText);
 }
-$("stop").onclick = () => stopRun();
+$("stop").onclick = $("stopLinks").onclick = () => stopRun();
+/* Shows an error under step 1 ("" takes it away). From "Expert", further down, it is scrolled into view. */
 function showError(text) {
   $("error").textContent = text;
   $("error").hidden = !text;
+  if (text && $("error").scrollIntoView) $("error").scrollIntoView({ block: "nearest" });
 }
 /* Offers a panorama for checking. Only the first of each cell is checked; the others are remembered as
    known, so the last pass does not ask about their blue line again. */
@@ -1319,7 +1326,7 @@ async function scan() {
   endRun();
 }
 
-/* ---------- step 2: checking links ---------- */
+/* ---------- expert: checking links ---------- */
 $("around").checked = store.get("around", true) !== false;
 $("around").addEventListener("change", () => store.set("around", $("around").checked));
 /* Google Arts & Culture: "All", then one choice per month in which places were first seen. */

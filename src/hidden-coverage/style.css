@@ -24,15 +24,30 @@
   margin-bottom: 8px;
 }
 
-/* ---------- step 2: checking links ---------- */
+/* ---------- expert: checking links ---------- */
+/* The section is the other tools' "More options" box (.more in the shared styles); it stands apart from
+   the steps above it. */
+#expert {
+  margin-top: 26px;
+}
+#expert .go {
+  margin-top: 16px;
+}
+/* The field for links: as the shared text fields, with smaller letters, as ids are long. */
 #links {
   width: 100%;
   font: inherit;
   font-size: 0.9rem;
-  padding: 8px 10px;
+  color: inherit;
+  padding: 10px 12px;
   border: 1.5px solid var(--line);
   border-radius: 8px;
+  background: #fff;
   resize: vertical;
+}
+#links:focus-visible {
+  outline: 3px solid var(--amber);
+  outline-offset: 2px;
 }
 
 /* The file field itself is hidden: its label is the button (as in Distribution). */
