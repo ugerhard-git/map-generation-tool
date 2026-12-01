@@ -118,6 +118,9 @@
   padding: 6px 0;
   border-bottom: 1px solid var(--line);
 }
+.kinds li[hidden] {
+  display: none;
+}
 .kinds label {
   flex: 1;
   display: flex;

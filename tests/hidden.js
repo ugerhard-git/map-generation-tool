@@ -190,7 +190,36 @@ const emptyTile = png(() => false);
     (await p.isDisabled("#download")) && (await p.isHidden("#stop")) && (await p.isHidden("#error")),
     "nothing found yet: no download, no Stop, no error",
   );
-  ok((await p.$$("#kinds li")).length === 6, "six kinds are listed");
+  const kindsAtFirst = await p.evaluate(() => ({
+    listed: [...document.querySelectorAll("#kinds li")]
+      .filter(li => !li.hidden)
+      .map(li => li.id.slice(5))
+      .join(),
+    ticked: [...document.querySelectorAll("#kinds li input")]
+      .filter(box => box.checked)
+      .map(box => box.closest("li").id.slice(5))
+      .join(),
+    onMap: Object.keys(KINDS)
+      .filter(kind => map.hasLayer(layers[kind]))
+      .join(),
+    goneShown: getComputedStyle(document.getElementById("kind-gone")).display,
+  }));
+  ok(
+    kindsAtFirst.listed === "listed,link,line,noline,ghost" && kindsAtFirst.goneShown === "none",
+    'five kinds are listed; "No longer exists" only once there is one: ' + kindsAtFirst.listed,
+  );
+  ok(
+    kindsAtFirst.ticked === "listed,link,gone" && kindsAtFirst.onMap === "listed,link,gone",
+    "at first only the kinds that neither a click nor a blue line leads to are ticked and on the map",
+  );
+  // The checks below look at every kind on the map: tick the rest, as a visitor would.
+  for (const kind of ["line", "noline", "ghost"]) await p.check(`#kind-${kind} input`);
+  ok(
+    (await p.evaluate(() => localStorage.getItem("hidden.kinds"))) ===
+      JSON.stringify({ listed: true, link: true, line: true, noline: true, ghost: true, gone: true }) &&
+      (await p.evaluate(() => map.hasLayer(layers.line))),
+    "ticking a kind puts it on the map, and the ticks are saved",
+  );
   // The steps are about scanning an area; checking known panoramas is in "Expert", closed at first.
   ok(
     (await p.$$eval(".panel .step h2", h =>
@@ -837,6 +866,10 @@ const emptyTile = png(() => false);
     "a link uncovers its group, and a deleted panorama is reported: " + JSON.stringify(afterLinks),
   );
   ok(
+    (await p.isVisible("#kind-gone")) && (await p.textContent("#count-gone")) === "1",
+    '"No longer exists" is listed now that there is one',
+  );
+  ok(
     (await p.evaluate(() => counts.failed)) === 1 &&
       /1 could not be checked/.test(await p.textContent("#tally")),
     "a request without an answer is counted, not read as a deleted panorama",
@@ -938,9 +971,40 @@ const emptyTile = png(() => false);
       /^The scan area is \d+ map tiles\.$/.test(await p.textContent("#areaHint")),
     "the scan area is there again on the next visit",
   );
-  await p.evaluate(() => localStorage.setItem("hidden.area", JSON.stringify({ south: "<img>", north: 1 })));
+  // the ticks of the kinds are kept too: all were ticked above; untick one
+  ok(
+    (await p.isHidden("#kind-gone")) &&
+      (await p.isChecked("#kind-line input")) &&
+      (await p.isChecked("#kind-ghost input")),
+    'the ticks are there again on the next visit; "No longer exists" is off the list again',
+  );
+  await p.uncheck("#kind-ghost input");
   await p.reload();
   await p.waitForFunction(() => map !== null);
+  ok(
+    !(await p.isChecked("#kind-ghost input")) &&
+      (await p.isChecked("#kind-line input")) &&
+      !(await p.evaluate(() => map.hasLayer(layers.ghost))),
+    "an unticked kind stays unticked and off the map",
+  );
+  await p.evaluate(() => {
+    localStorage.setItem("hidden.area", JSON.stringify({ south: "<img>", north: 1 }));
+    localStorage.setItem(
+      "hidden.kinds",
+      JSON.stringify({ line: "<b>", listed: 0, ghost: "true", nonsense: true }),
+    );
+  });
+  await p.reload();
+  await p.waitForFunction(() => map !== null);
+  ok(
+    (await p.$$eval("#kinds li input", boxes =>
+      boxes
+        .filter(b => b.checked)
+        .map(b => b.closest("li").id.slice(5))
+        .join(),
+    )) === "listed,link,gone",
+    "tampered saved ticks fall back to the first ones",
+  );
   ok(
     (await p.evaluate(() => scanArea)) === null && /^No scan area yet/.test(await p.textContent("#areaHint")),
     "a tampered saved area is left out",

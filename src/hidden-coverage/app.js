@@ -50,7 +50,7 @@
 // only those first seen since a month; a finding from that list shows the page's title and a link to it.
 //
 // Saved in the browser (localStorage, "hidden." + name): `spacing`, `maxTiles`, `parallel`,
-// `islandLimit`, `area` (the scan area), `pace` (the milliseconds a request took in the last searches, for the estimate), `around` (whether the panoramas next to a link are checked too) and `view` (where the
+// `islandLimit`, `kinds` (which kinds are ticked), `area` (the scan area), `pace` (the milliseconds a request took in the last searches, for the estimate), `around` (whether the panoramas next to a link are checked too) and `view` (where the
 // map was).
 
 /**
@@ -637,7 +637,10 @@ function initMap() {
   }).addTo(map);
   L.tileLayer(BLUE_LINES, { maxZoom: 19, opacity: 0.6, attribution: "Blue lines © Google" }).addTo(map);
   scanned = L.layerGroup().addTo(map);
-  for (const kind of Object.keys(KINDS)) layers[kind] = L.layerGroup().addTo(map);
+  for (const kind of Object.keys(KINDS)) {
+    layers[kind] = L.layerGroup();
+    if (!hiddenKinds.has(kind)) layers[kind].addTo(map); // an unticked kind is kept off the map
+  }
   map.on("moveend", () => {
     const c = map.getCenter();
     store.set("view", { lat: c.lat, lng: c.lng, zoom: map.getZoom() });
@@ -886,7 +889,18 @@ const monthName = month =>
 /** What was found so far, by kind. @type {Record<string, Finding[]>} */
 const found = Object.fromEntries(Object.keys(KINDS).map(kind => [kind, []]));
 /* The kinds the visitor has unticked: left off the map and out of the map file. */
-const hiddenKinds = new Set();
+/* At first, only the two kinds that neither a click nor a blue line leads to are ticked (the owner's choice,
+   December 2026); the visitor's own ticks are saved as "kinds" ({ listed: true, line: false, … }). */
+const TICKED_AT_FIRST = ["listed", "link", "gone"];
+const hiddenKinds = new Set(Object.keys(KINDS).filter(kind => !TICKED_AT_FIRST.includes(kind)));
+{
+  const saved = store.get("kinds", null);
+  if (saved && typeof saved === "object")
+    for (const kind of Object.keys(KINDS)) {
+      if (saved[kind] === true) hiddenKinds.delete(kind);
+      if (saved[kind] === false) hiddenKinds.add(kind);
+    }
+}
 const counts = { requests: 0, checked: 0, ordinary: 0, unofficial: 0, failed: 0, tilesDone: 0, tiles: 0 };
 /* The list of kinds with their numbers, each with a tick box. */
 function renderKinds() {
@@ -897,13 +911,17 @@ function renderKinds() {
         if (box.checked) hiddenKinds.delete(key);
         else hiddenKinds.add(key);
         if (map) (box.checked ? map.addLayer : map.removeLayer).call(map, layers[key]);
+        store.set(
+          "kinds",
+          Object.fromEntries(Object.keys(KINDS).map(kind => [kind, !hiddenKinds.has(kind)])),
+        );
         paint();
       });
       const dot = makeElement("span", { className: "dot" });
       dot.style.background = kind.color;
       return makeElement(
         "li",
-        {},
+        { id: "kind-" + key },
         makeElement(
           "label",
           {},
@@ -1000,6 +1018,8 @@ $("clear").onclick = () => {
 /* Brings the numbers, the progress and the buttons up to date. */
 function paint() {
   for (const kind of Object.keys(KINDS)) $("count-" + kind).textContent = fmt(found[kind].length);
+  // "No longer exists" only comes from panoramas the visitor gave under "Expert": listed once there is one.
+  $("kind-gone").hidden = found.gone.length === 0;
   const inFile = exported().length;
   $("count").textContent = fmt(inFile);
   $("download").disabled = $("copy").disabled = inFile === 0;
