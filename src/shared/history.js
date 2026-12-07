@@ -48,7 +48,7 @@ const HISTORY_MAX = 20;
  * @property {number} zoom          0 to 4, with zoomMode "fixed"
  * @property {number} zoomMin       0 to 4, the range with zoomMode "random"
  * @property {number} zoomMax
- * @property {"any"|"town"|"country"} settlement  "Town or countryside" (settings from before: "any")
+ * @property {"any"|"city"|"town"|"country"} settlement  "Town or countryside" (settings from before: "any")
  * @property {"any"|"forest"|"farmland"|"grassland"|"bare"} landscape  "Landscape" (settings from before: "any")
  * @property {"any"|"flat"|"hilly"|"mountainous"} terrain  "Terrain" (settings from before: "any")
  * @property {number} target

@@ -106,7 +106,11 @@ function paint(status) {
   if (stats.settlement)
     add(
       stats.settlement,
-      searchSettings.want?.settlement === "town" ? "in the countryside" : "in a town or village",
+      searchSettings.want?.settlement === "town"
+        ? "in the countryside"
+        : searchSettings.want?.settlement === "city"
+          ? "outside a city"
+          : "in a town or village",
     );
   if (stats.landscape) add(stats.landscape, "in another landscape");
   if (stats.terrain) add(stats.terrain, "in another terrain");
@@ -301,8 +305,9 @@ async function checkPanorama(r, code, key, want) {
     panoId: pano.panoId,
     date: pano.date,
     cc: code,
-    // in a town or village, or not, when the map of towns is loaded (for the tag "Town" or "Countryside")
-    ...(settlementMap ? { town: townAt(pano.lat, pano.lng) } : {}),
+    // in a city, a town or village, or not, when the map of towns is loaded (for the tag "City", "Town" or
+    // "Countryside")
+    ...settlementOf(pano.lat, pano.lng),
     // its landscape, when the setting or the tag needed it ("" for none)
     ...(typeof land.landscape === "string" ? { landscape: land.landscape } : {}),
     // and its terrain ("" for none)

@@ -164,6 +164,7 @@ const settlementsFor = out =>
     integrity: settlementsIntegrity,
     bytes: settlementsInfo.bytes,
     grid: settlementsInfo.grid,
+    layers: settlementsInfo.layers,
   });
 /* The same for a map in tiles: where its tiles are from the page, and each tile's fingerprint, integrity
    value and size; with the landscape's classes or the terrain's bands. */
