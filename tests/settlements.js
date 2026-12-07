@@ -35,7 +35,7 @@ const { UNOFFICIAL } = require("./site.js");
     () => getComputedStyle(document.getElementById("settlementStatus"), "::before").animationName,
   );
   ok(
-    /Loading the map of towns and villages \(2\.0 MB\)/.test(loading) && spinner === "settlement-spin",
+    /Loading the map of towns and villages \(2\.\d MB\)/.test(loading) && spinner === "settlement-spin",
     `while loading: "${loading}", with a spinner (${spinner})`,
   );
   release();
@@ -63,6 +63,18 @@ const { UNOFFICIAL } = require("./site.js");
       .join(""),
   );
   ok(places === "11110000", "cities are towns; deserts, the sea and the poles are not: " + places);
+  const cities = await p.evaluate(() =>
+    [
+      [52.52, 13.405], // Berlin
+      [48.137, 11.575], // Munich
+      [52.68, 13.59], // Bernau bei Berlin: a town, not a city
+      [52.41, 12.55], // Brandenburg an der Havel: the same
+      [52.95, 13.9], // the Schorfheide: countryside
+    ]
+      .map(([lat, lng]) => `${townAt(lat, lng) ? "T" : "-"}${cityAt(lat, lng) ? "C" : "-"}`)
+      .join(),
+  );
+  ok(cities === "TC,TC,T-,T-,--", "cities are urban centres; smaller towns are not: " + cities);
 
   // A search in Germany: spots in Berlin and in the countryside around it
   await p.evaluate(() => {
@@ -100,6 +112,65 @@ const { UNOFFICIAL } = require("./site.js");
     "in the countryside: only those " + r.towns,
   );
 
+  // In a city: Berlin only, not Bernau or the forest
+  await p.check("input[name=settlement][value=city]");
+  await p.evaluate(() => {
+    let n = 0;
+    const spots = [
+      [52.52, 13.405], // Berlin
+      [52.68, 13.59], // Bernau bei Berlin: a town
+      [52.5, 13.35], // Berlin, Tiergarten side
+      [52.95, 13.9], // Schorfheide forest
+    ];
+    window.__sv = () => {
+      const i = n++;
+      const [lat, lng] = spots[i % spots.length];
+      return { id: "CITY" + i, lat: lat + (i >> 2) * 0.002, lng, links: [{ heading: 0, description: "" }] };
+    };
+  });
+  await search(p, { country: "Germany", target: 4 });
+  await searchEnded(p);
+  r = await p.evaluate(() => ({
+    cities: results.map(l => l.city).join(),
+    left: stats.settlement,
+    tally: document.getElementById("tally").textContent,
+    name: mapName(),
+  }));
+  ok(r.cities === "true,true,true,true", "in a city: only those " + r.cities);
+  ok(r.left > 0 && /outside a city/.test(r.tally), `the others are counted (${r.left})`);
+  ok(/in a city/i.test(r.name), "the map name says so: " + r.name);
+  ok((await p.textContent("#sumSettlement")) === "In a city", "the section's summary says so");
+
+  // In a town or village: Berlin and Bernau; the tag tells them apart
+  await p.check("input[name=settlement][value=town]");
+  await p.check("#tagSettlement");
+  await search(p, { country: "Germany", target: 4 });
+  await searchEnded(p);
+  const cityTags = await p.evaluate(() =>
+    results
+      .map(l => tagsFor(l).filter(t => /^(City|Town|Countryside)$/.test(t)))
+      .sort()
+      .join(),
+  );
+  ok(/^(City,)+Town(,Town)*$/.test(cityTags), "City for Berlin, Town for Bernau: " + cityTags);
+  ok(
+    /In a city/.test(
+      await p.evaluate(() => {
+        drawLocation(results.find(l => l.city));
+        let html = "";
+        layer.eachLayer(m => (html = m.getPopup()?.getContent() || html));
+        return typeof html === "string" ? html : html.textContent;
+      }),
+    ),
+    "the popup says In a city",
+  );
+  await p.uncheck("#tagSettlement");
+
+  // In the countryside again, for the tag and the popup below
+  await p.check("input[name=settlement][value=country]");
+  await search(p, { country: "Germany", target: 6 });
+  await searchEnded(p);
+
   // The tag, and the popup
   await p.check("#tagSettlement");
   const tags = await p.evaluate(() =>
@@ -123,16 +194,20 @@ const { UNOFFICIAL } = require("./site.js");
   const s = await p.evaluate(() => ({
     clean: [
       cleanSettings({ settlement: "town" }).settlement,
+      cleanSettings({ settlement: "city" }).settlement,
       cleanSettings({}).settlement,
       cleanSettings({ settlement: "x" }).settlement,
     ].join(),
     history: historyDetails(cleanSettings({ countries: ["DE"], settlement: "country" })),
-    location: cleanLocation({ lat: 52, lng: 13, heading: 0, panoId: "SETTLEPANO", cc: "DE", town: true })
-      ?.town,
+    location: [
+      cleanLocation({ lat: 52, lng: 13, heading: 0, panoId: "SETTLEPANO", cc: "DE", town: true })?.town,
+      cleanLocation({ lat: 52, lng: 13, heading: 0, panoId: "SETTLEPANO", cc: "DE", town: true, city: true })
+        ?.city,
+    ].join(),
   }));
-  ok(s.clean === "town,any,any", "read back and checked: " + s.clean);
+  ok(s.clean === "town,city,any,any", "read back and checked: " + s.clean);
   ok(/in the countryside/i.test(s.history), "in the history: " + s.history);
-  ok(s.location === true, "kept with an unfinished search");
+  ok(s.location === "true,true", "kept with an unfinished search, town and city: " + s.location);
   ok(/In the countryside/.test(await p.textContent("#sumSettlement")), "the section's summary says so");
   await p.click("[data-reset=moreSettlement]");
   ok(await p.isChecked("input[name=settlement][value=any]"), "Reset: Anywhere");

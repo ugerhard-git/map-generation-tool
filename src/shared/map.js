@@ -45,12 +45,7 @@ const linkFov = zoom => Math.round(Math.min(100, Math.max(10, 180 / 2 ** zoom)))
    date, Street View button. */
 function drawLocation(l) {
   if (!map) return;
-  const has = [
-    ...locationFacts(l),
-    l.town === true ? "In a town or village" : l.town === false ? "In the countryside" : "",
-    landscapeFact(l),
-    terrainTag(l),
-  ]
+  const has = [...locationFacts(l), settlementFact(l), landscapeFact(l), terrainTag(l)]
     .filter(Boolean)
     .join(", ");
   L.circleMarker([l.lat, l.lng], {

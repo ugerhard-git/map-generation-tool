@@ -121,7 +121,7 @@ The tests drive the page in a headless browser. Google's script and the map tile
 | `tools/population.js`            | Updates `src/data/population.json` from Natural Earth (by hand)                     |
 | `src/data/arts-and-culture.json` | Google Arts & Culture's Street View pages and panoramas (generated)                 |
 | `tools/arts-and-culture.js`      | Updates it from the site's sitemap; runs monthly on GitHub                          |
-| `src/data/settlements.bin`       | Where the towns and villages are, from the GHSL (generated; see `.json` beside it)  |
+| `src/data/settlements.bin`       | Where the towns, villages and cities are, from the GHSL (generated; see `.json`)    |
 | `tools/settlements.js`           | Makes `src/data/settlements.bin` from the GHSL's degree of urbanisation (by hand)   |
 | `src/data/landscape/`            | The landscape map, from ESA WorldCover (generated; see `landscape.json` beside it)  |
 | `tools/landscape.js`             | Makes the landscape map `src/data/landscape/` from ESA WorldCover (on GitHub)       |

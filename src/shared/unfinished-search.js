@@ -113,6 +113,7 @@ function cleanLocation(l) {
     date: /^\d{4}(-\d{2})?$/.test(date) ? date : "",
     cc: l.cc,
     ...(typeof l.town === "boolean" ? { town: l.town } : {}),
+    ...(typeof l.city === "boolean" ? { city: l.city } : {}),
     ...(LANDSCAPE.classes.includes(l.landscape) ? { landscape: l.landscape } : {}),
     ...(["", ...TERRAIN_CHOICES.slice(1)].includes(l.terrain) ? { terrain: l.terrain } : {}),
     ...cleanLocationFields(l),

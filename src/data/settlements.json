@@ -5,7 +5,7 @@
     "licence": "CC BY 4.0",
     "citation": "Schiavina M., Melchiorri M., Pesaresi M. (2023): GHS-SMOD R2023A - GHS settlement layers, application of the Degree of Urbanisation methodology (stage I) to GHS-POP R2023A and GHS-BUILT-S R2023A, multitemporal (1975-2030). European Commission, Joint Research Centre (JRC)."
   },
-  "about": "Where the towns and villages are (classes 13 to 30), as stretches of 1 km squares per row of the World Mollweide grid, in settlements.bin (see tools/settlements.js). Made by tools/settlements.js; never edit by hand.",
+  "about": "Where the towns and villages are (classes 13 to 30), then where the cities are (class 30, urban centres), as stretches of 1 km squares per row of the World Mollweide grid, in settlements.bin (see tools/settlements.js). Made by tools/settlements.js; never edit by hand.",
   "grid": {
     "width": 36082,
     "height": 18000,
@@ -16,7 +16,14 @@
     "rows": 18000
   },
   "townFrom": 13,
+  "cityFrom": 30,
+  "layers": [
+    "town",
+    "city"
+  ],
   "squares": 3916679,
   "stretches": 1611615,
-  "bytes": 1954667
+  "citySquares": 621699,
+  "cityStretches": 104079,
+  "bytes": 2169575
 }
