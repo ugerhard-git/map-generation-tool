@@ -888,40 +888,91 @@ const emptyTile = png(() => false);
   );
   unanswered = "";
 
-  // A map file adds its panoramas; without "Also check … next to each", only those are checked.
+  // A map file is checked straight from the file, location by location.
   await p.click("#clear");
   await p.fill("#links", "");
+  ok(await p.isHidden("#checkMap"), '"Check this map" shows only once a file is chosen');
   await p.setInputFiles("#mapFile", {
-    name: "map.json",
+    name: "my map.json",
     mimeType: "application/json",
     buffer: Buffer.from(
       JSON.stringify({
         name: "x",
         customCoordinates: [
-          { lat: 1, lng: 2, panoId: WORLD.linkOne.id },
-          { lat: 1, lng: 2, panoId: WORLD.linkOne.id },
+          // a hidden panorama, with the location's own position, view and tags
+          {
+            lat: 1.5,
+            lng: 2.5,
+            heading: 123,
+            pitch: -5,
+            zoom: 1.2,
+            panoId: WORLD.linkOne.id,
+            extra: { tags: ["Mine", "<b>Museum</b>", 7] },
+          },
+          { lat: 1, lng: 2, panoId: WORLD.linkOne.id }, // the same panorama again
           { lat: 1, lng: 2, panoId: WORLD.ordinary.id },
-          { lat: 1, lng: 2, panoId: "CAoSLEFGMVFpcE1fa photosphere" },
-          { lat: 1, lng: 2 },
+          { lat: 1, lng: 2, panoId: "CAoSLEFGMVFpcE9BQWdOUVpQS0oyTVFyaFZnUFh5bG1TV3JW" }, // a photosphere
+          { lat: 1, lng: 2, panoId: id("deleted") },
+          // without an id: looked up by position, here at a panorama a click opens but no line shows
+          { lat: WORLD.noLine.lat, lng: WORLD.noLine.lng, heading: 45, extra: { tags: ["By position"] } },
+          { lat: 10, lng: 20 }, // without an id, and nothing near
+          { lat: "north", lng: 2, panoId: WORLD.lineOne.id }, // no position: not a location
+          "nonsense",
         ],
       }),
     ),
   });
   await p.waitForFunction(() => document.getElementById("mapFileInfo").textContent !== "");
   ok(
-    (await p.inputValue("#links")) === WORLD.linkOne.id + "\n" + WORLD.ordinary.id &&
-      /^2 panoramas added; 2 locations have no panorama id/.test(await p.textContent("#mapFileInfo")),
-    "a map file adds the panorama of each location, once: " + (await p.textContent("#mapFileInfo")),
+    (await p.textContent("#mapFileInfo")) ===
+      "my map.json: 7 locations, 2 of them without a panorama id (looked up by position)." &&
+      (await p.inputValue("#links")) === "" &&
+      (await p.isVisible("#checkMap")),
+    "choosing a map file reads its locations and leaves the field for links alone: " +
+      (await p.textContent("#mapFileInfo")),
   );
   await p.uncheck("#around");
-  await p.click("#check");
+  await p.click("#checkMap");
   await p.waitForFunction(
     () => run === null && /found so far/.test(document.getElementById("now").textContent),
   );
+  const fromFile = await p.evaluate(() => ({
+    kinds: Object.fromEntries(Object.keys(KINDS).map(k => [k, found[k].length])),
+    counts: [counts.checked, counts.ordinary, counts.unofficial, counts.failed].join(),
+    file: JSON.parse(exportJson([...found.link, ...found.noline])).customCoordinates,
+    info: document.getElementById("mapFileInfo").textContent,
+  }));
   ok(
-    (await p.evaluate(() => found.link.length + "," + counts.checked + "," + counts.ordinary)) === "1,2,1" &&
+    JSON.stringify(fromFile.kinds) ===
+      JSON.stringify({ listed: 0, link: 1, line: 0, noline: 1, ghost: 0, gone: 1 }) &&
+      fromFile.counts === "3,1,1,0" &&
       (await p.evaluate(() => localStorage.getItem("hidden.around"))) === "false",
-    "with the panoramas next to each switched off, only those given are checked",
+    "each location is checked once by its panorama; a photosphere is only counted, a deleted one reported: " +
+      JSON.stringify(fromFile.kinds) +
+      " " +
+      fromFile.counts,
+  );
+  ok(
+    / 1 location has no panorama within 50 m\.$/.test(fromFile.info) &&
+      fromFile.file[1].panoId === WORLD.noLine.id &&
+      fromFile.file[1].heading === 45 &&
+      fromFile.file[1].extra.tags.join("|") === "By position|Clickable, no blue line|2023|Source: launch",
+    "a location without an id is looked up by its position: " + fromFile.info,
+  );
+  ok(
+    JSON.stringify(fromFile.file[0]) ===
+      JSON.stringify({
+        lat: 1.5,
+        lng: 2.5,
+        heading: 123,
+        pitch: -5,
+        zoom: 1.2,
+        panoId: WORLD.linkOne.id,
+        countryCode: "GH",
+        extra: { tags: ["Mine", "<b>Museum</b>", "Direct link only", "2023", "Source: launch"] },
+      }),
+    "in the map file a hidden location keeps its own position, view and tags, with the finding's tags added: " +
+      JSON.stringify(fromFile.file[0]),
   );
   await p.check("#around");
   await p.setInputFiles("#mapFile", {
@@ -1066,14 +1117,14 @@ const emptyTile = png(() => false);
     const id = n => ("p" + n).padEnd(22, "_");
     const start = performance.now();
     const text = idsFromText(Array.from({ length: 300000 }, (x, n) => id(n % 150000)).join("\n"));
-    const file = idsFromMapFile(
+    const file = locationsFromMapFile(
       JSON.stringify({
-        customCoordinates: Array.from({ length: 60000 }, (x, n) => ({ panoId: id(n % 50000) })),
+        customCoordinates: Array.from({ length: 60000 }, (x, n) => ({ lat: 1, lng: 2, panoId: id(n) })),
       }),
     );
     return {
       text: text.ids.length,
-      file: file.ids.length,
+      file: file.locations.length,
       over: file.over,
       ms: performance.now() - start,
       around: MOST_AROUND,
@@ -1083,7 +1134,7 @@ const emptyTile = png(() => false);
   ok(
     many.text === many.most &&
       many.file === many.most &&
-      many.over === 30000 &&
+      many.over === 40000 &&
       many.ms < 4000 &&
       many.around === 200000,
     `a huge list of ids is cut at ${many.most}, in ${Math.round(many.ms)} ms`,

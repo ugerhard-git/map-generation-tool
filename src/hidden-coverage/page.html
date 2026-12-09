@@ -167,15 +167,15 @@
             </div>
             <textarea id="links" rows="4" spellcheck="false"></textarea>
             <p class="hint">
-              Short links (maps.app.goo.gl) cannot be read here: open them and copy the long address. A
-              map-making.app map file adds the panorama of each of its locations.
+              Short links (maps.app.goo.gl) cannot be read here: open them and copy the long address.
             </p>
           </div>
           <p class="file-row">
-            <label class="btn file-btn" for="mapFile">Add the panoramas of a map file</label>
+            <label class="btn file-btn" for="mapFile">Choose a map file</label>
             <input type="file" id="mapFile" accept=".json,application/json" class="visually-hidden" />
-            <span class="hint" id="mapFileInfo" role="status"></span>
+            <button type="button" class="btn primary" id="checkMap" hidden>Check this map</button>
           </p>
+          <p class="hint" id="mapFileInfo" role="status"></p>
           <!-- The panoramas of Google Arts & Culture, from the build's data (app.js: expert) -->
           <div class="field">
             <div class="labelrow">
@@ -510,10 +510,24 @@
       </p>
       <h3>A map file</h3>
       <p>
-        "Add the panoramas of a map file" reads a map-making.app map file (JSON) and adds the panorama id of
-        each of its locations to the field. The file is read in your browser and never uploaded. Locations
-        without an id of Google's own kind are left out and counted, and so are those beyond the 20,000 that
-        are checked at a time.
+        "Choose a map file" reads a map-making.app map file (JSON) in your browser; the file is never
+        uploaded. The line below then names the file and says how many locations it has, and "Check this map"
+        checks them. The field for links is not used for this.
+      </p>
+      <ul>
+        <li><b>A location with a panorama id</b> is checked by that panorama, as a pasted id would be.</li>
+        <li>
+          <b>A location without one</b> is looked up by its position: the nearest panorama within 50 m is
+          checked. That is the panorama a click on the map would open, so such a location can turn out
+          "Clickable, no blue line" or ordinary, never hidden.
+        </li>
+        <li>A location with a photosphere or another panorama that is not Google's own is only counted.</li>
+      </ul>
+      <p>
+        What is found keeps your location: in the map file you download, a hidden location has its own
+        position, direction of view and tags, and the tags of the finding (its kind, the year, the source) are
+        added. Locations that are ordinary are left out, so the download is your map reduced to what is
+        hidden. Up to 20,000 locations are checked; the rest are counted.
       </p>
       <p>
         With a large map file, consider switching off "Also check the hidden panoramas next to each", or the
