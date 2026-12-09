@@ -38,7 +38,7 @@ jobs:
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
       - name: Prepare the site
         # the Map Generation Tool at the site's main address, Unofficial at unofficial/, Distribution at
-        # distribution/, Hidden coverage (a prototype, not linked from the others) at hidden-coverage/, and the settlement, landscape and terrain maps both map pages load when used at data/
+        # distribution/, Hidden coverage at hidden-coverage/, and the settlement, landscape and terrain maps both map pages load when used at data/
         run: |
           mkdir -p site/unofficial site/distribution site/hidden-coverage
           cp dist/index.html site/index.html

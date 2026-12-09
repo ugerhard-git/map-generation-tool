@@ -321,6 +321,13 @@ const path = require("path");
       (await p.getAttribute(".other-tool a:last-child", "href")) === "../distribution/",
     "both tools link to Distribution",
   );
+  ok(
+    (await m.$$eval(".other-tool a", as => as.map(a => a.getAttribute("href")).join())) ===
+      "unofficial/,hidden-coverage/,distribution/" &&
+      (await p.$$eval(".other-tool a", as => as.map(a => a.getAttribute("href")).join())) ===
+        "../,../hidden-coverage/,../distribution/",
+    "both tools link to Hidden coverage",
+  );
   const mapgenOther = await m.evaluate(() =>
     readSettingsFile(JSON.stringify({ format: "unofficial settings", version: 1, settings: {} })),
   );

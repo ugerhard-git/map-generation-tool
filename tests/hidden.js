@@ -1,4 +1,4 @@
-// Hidden coverage, the prototype (src/hidden-coverage/): scanning an area and checking links. Google's
+// Hidden coverage (src/hidden-coverage/): scanning an area and checking links. Google's
 // undocumented addresses are simulated here from a small made-up world in one map tile: where panoramas
 // are, which of them a click finds, which a tile's list has, and where blue lines are drawn.
 const { chromium } = require("./pw.js");
@@ -184,6 +184,26 @@ const emptyTile = png(() => false);
   });
   await p.goto(HIDDEN_COVERAGE);
   await p.waitForFunction(() => map !== null);
+
+  // ---------- the first visit ----------
+  ok(
+    (await p.isVisible("#help")) &&
+      (await p.textContent("#helpTitle")) === "How Hidden coverage works" &&
+      (await p.evaluate(() => localStorage.getItem("hidden.welcomed"))) === "true",
+    'on the first visit, "How it works" opens by itself',
+  );
+  await p.click("#helpOk");
+  await p.reload();
+  await p.waitForFunction(() => map !== null);
+  ok(await p.isHidden("#help"), "on the next visit it does not open again");
+  ok(
+    (await p.$$eval(".other-tool a", as =>
+      as.map(a => a.getAttribute("href") + " " + a.textContent).join("; "),
+    )) === "../ Map Generation Tool; ../unofficial/ Unofficial; ../distribution/ Distribution" &&
+      !/prototype/i.test(await p.textContent(".panel")) &&
+      !/prototype/i.test(await p.evaluate(() => document.getElementById("help-how").content.textContent)),
+    "the page links to the three other tools, and no longer calls itself a prototype",
+  );
 
   // ---------- the page as a first visitor sees it ----------
   ok(

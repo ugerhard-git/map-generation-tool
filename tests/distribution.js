@@ -72,7 +72,10 @@ function unzip(buf) {
     "before a file: a note to choose one, downloads greyed out",
   );
   const links = await p.$$eval(".other-tool a", as => as.map(a => a.getAttribute("href")).join());
-  ok(links === "../,../unofficial/", "links to the Map Generation Tool and Unofficial: " + links);
+  ok(
+    links === "../,../unofficial/,../hidden-coverage/",
+    "links to the Map Generation Tool, Unofficial and Hidden coverage: " + links,
+  );
 
   // A map with country codes, some missing, territories coded with their country, one at sea, one broken
   const at = (lat, lng, countryCode, n = 1) =>

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
   <!--
-    Hidden coverage (a prototype): the page's markup. The build (src/build.js) fills in the placeholders
+    Hidden coverage: the page's markup. The build (src/build.js) fills in the placeholders
     (the styles, the app code, the libraries, the icons and the security policy) and turns this into the
     single published file, dist/hidden-coverage/index.html. Sections are labelled with the same names as
     in style.css and app.js. The page needs no Google key: it asks Google's own addresses directly.
@@ -37,13 +37,14 @@
         <p class="lede">
           Find official Street View panoramas that exist but cannot be clicked on Google Maps.
         </p>
+        <p class="other-tool">
+          Making a map of random locations? Use the <a href="../">Map Generation Tool</a> or
+          <a href="../unofficial/">Unofficial</a>. How is a map spread over countries?
+          <a href="../distribution/">Distribution</a>
+        </p>
         <p class="toplinks">
           <button type="button" class="howbtn" id="howBtn">How it works</button>
           <button type="button" class="howbtn" id="limitsBtn">What it can get wrong</button>
-        </p>
-        <p class="msg note prototype">
-          A prototype. It asks addresses of Google that are not documented, so it may stop working without
-          notice.
         </p>
 
         <!-- Step 1: scanning an area (app.js: step 1) -->
@@ -235,7 +236,7 @@
 
       <!--SHARED stage.html-->
     </div>
-    <!-- Help dialog, opened by the "?" buttons and "How it works"; its text comes from the help texts below
+    <!-- Help dialog, opened by the "?" buttons, by "How it works", and on the first visit with that text; its text comes from the help texts below
          (app.js: help and dialogs). The same markup as the other tools' (src/shared/dialogs.html). -->
     <div class="dialog" id="help" hidden>
       <div
@@ -304,8 +305,8 @@
       <ul>
         <li>You need no Google key, and nothing you enter is sent anywhere but to Google.</li>
         <li>
-          This is a prototype. It asks Google in ways Google does not document, so it can stop working without
-          notice, and some answers are wrong.
+          It asks Google in ways Google does not document, so it can stop working without notice, and some
+          answers are wrong.
           <button type="button" class="linkbtn" data-help-link="limits">What the tool can get wrong</button>
         </li>
       </ul>
