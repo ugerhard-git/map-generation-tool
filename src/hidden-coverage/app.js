@@ -78,6 +78,8 @@
  * @property {string} [country]
  * @property {string} [place]
  * @property {number} [heading]
+ * @property {object} [own]       the location of the visitor's map file it comes from (see
+ *                                locationsFromMapFile): its position, view and tags go into the map file
  * @property {string} [artsPage]  the id of its Google Arts & Culture page, if it has one
  * @property {string} [artsTitle] that page's title
  */
@@ -378,23 +380,39 @@ function idsFromText(text) {
   }
   return { ids: [...ids], unread };
 }
-/* The panorama ids of the locations of a map-making.app map file (its text): { ids, without } with the
-   number of locations that have no id of Google's own kind, and `over`, those left out because
-   MAX_IDS were reached. Throws when the text is not such a file. */
-function idsFromMapFile(text) {
+/* The locations of a map-making.app map file (its text), each checked and reduced to what the page uses:
+   { lat, lng, heading, pitch, zoom, panoId, tags }; `panoId` is "" when the file gives none. Returns
+   { locations, over }: at most MAX_IDS locations, and how many were left out beyond that. Locations
+   without a valid position are dropped. Throws when the text is not such a file. */
+function locationsFromMapFile(text) {
   const data = JSON.parse(text);
-  const locations = Array.isArray(data) ? data : data && data.customCoordinates;
-  if (!Array.isArray(locations)) throw new Error("not a map file");
-  const ids = new Set();
-  let without = 0,
-    over = 0;
-  for (const location of locations) {
-    const id = location && location.panoId;
-    if (typeof id !== "string" || !PANO_ID.test(id)) without++;
-    else if (ids.size < MAX_IDS) ids.add(id);
-    else if (!ids.has(id)) over++;
+  const list = Array.isArray(data) ? data : data && data.customCoordinates;
+  if (!Array.isArray(list)) throw new Error("not a map file");
+  const number = v => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  const locations = [];
+  let over = 0;
+  for (const item of list) {
+    if (!item || typeof item !== "object" || !isLat(item.lat) || !isLng(item.lng)) continue;
+    if (locations.length >= MAX_IDS) {
+      over++;
+      continue;
+    }
+    const tags = Array.isArray(item.extra && item.extra.tags) ? item.extra.tags : [];
+    locations.push({
+      lat: item.lat,
+      lng: item.lng,
+      heading: number(item.heading),
+      pitch: number(item.pitch),
+      zoom: number(item.zoom),
+      panoId: typeof item.panoId === "string" && ANY_PANO_ID.test(item.panoId) ? item.panoId : "",
+      // the location's own tags, as text of a sane length
+      tags: tags
+        .filter(tag => typeof tag === "string" && tag.trim())
+        .slice(0, 50)
+        .map(tag => tag.slice(0, 100)),
+    });
   }
-  return { ids: [...ids], without, over };
+  return { locations, over };
 }
 /* A position from what the visitor typed into "Go to": "34.07, -118.6" or a Google Maps link
    ("…/@34.07,-118.6,17z…", "…!3d34.07!4d-118.6…"). null when none is found. */
@@ -993,16 +1011,21 @@ function countryAt(lat, lng) {
 function exportJson(list = exported()) {
   return JSON.stringify({
     name: "Hidden coverage",
-    customCoordinates: list.map(f => ({
-      lat: +f.lat.toFixed(7),
-      lng: +f.lng.toFixed(7),
-      heading: +(f.heading || 0).toFixed(1),
-      pitch: 0,
-      zoom: 0,
-      panoId: f.id,
-      countryCode: f.country || countryAt(f.lat, f.lng),
-      extra: { tags: tagsFor(f) },
-    })),
+    customCoordinates: list.map(f => {
+      // A finding from the visitor's map file stays their location: its position, view and tags, with
+      // the tags of the finding added.
+      const own = f.own;
+      return {
+        lat: +(own ? own.lat : f.lat).toFixed(7),
+        lng: +(own ? own.lng : f.lng).toFixed(7),
+        heading: +(own ? own.heading : f.heading || 0).toFixed(1),
+        pitch: own ? +own.pitch.toFixed(1) : 0,
+        zoom: own ? +own.zoom.toFixed(2) : 0,
+        panoId: f.id,
+        countryCode: f.country || countryAt(f.lat, f.lng),
+        extra: { tags: own ? [...new Set([...own.tags, ...tagsFor(f)])] : tagsFor(f) },
+      };
+    }),
   });
 }
 $("download").onclick = () => {
@@ -1070,6 +1093,8 @@ function paint() {
   $("scan").disabled = !!run || !scanAllowed();
   $("raise").disabled = !!run;
   $("check").disabled = !!run;
+  $("checkMap").hidden = !mapFile;
+  $("checkMap").disabled = !!run;
   // "Stop" is under the button that started the search.
   $("stop").hidden = !run || run.mode !== "scan";
   $("stopLinks").hidden = !run || run.mode !== "links";
@@ -1148,8 +1173,9 @@ function offer(pano) {
   addJob(() => checkPano(pano.id, false));
 }
 /* Checks one panorama against the three records and files it under its kind. `given` is true for an id
-   the visitor gave: only then is "no longer exists" worth reporting. */
-async function checkPano(id, given) {
+   the visitor gave: only then is "no longer exists" worth reporting. `own` is the location of the
+   visitor's map file the panorama comes from, if any: the finding keeps it, for the map file. */
+async function checkPano(id, given, own = null) {
   const pano = await panoDetails(id);
   if (!pano) {
     if (given) addFinding({ kind: "gone", id });
@@ -1172,7 +1198,7 @@ async function checkPano(id, given) {
   }
   counts.checked++;
   if (kind === "ordinary") counts.ordinary++;
-  else addFinding({ ...pano, kind });
+  else addFinding(own ? { ...pano, kind, own } : { ...pano, kind });
   // From links, the search only goes on from hidden panoramas, so it stays within their group; a scan
   // goes on from every panorama, as ordinary ones name the hidden ones next to them.
   if (run && (run.mode === "scan" || kind !== "ordinary")) pano.neighbours.forEach(offer);
@@ -1571,8 +1597,12 @@ $("artsAdd").onclick = () => {
   $("artsInfo").textContent =
     `${fmt(fresh.length)} ${fresh.length === 1 ? "panorama" : "panoramas"} added to the field.`;
 };
-/* A map file: the panorama ids of its locations are added to the field, one per line, so the visitor sees
-   what will be checked. The file is read in the browser and never uploaded. */
+/* A map file is checked straight from the file: choosing one reads its locations (in the browser; the
+   file is never uploaded) and shows "Check this map". The text field is for pasted links and ids only. */
+let mapFile = null; // { name, locations, over } once a file is chosen
+/* A location without a panorama id is looked up by its position: the nearest panorama within this many
+   metres, as map-making.app and the game do. */
+const LOOKUP_RADIUS = 50;
 $("mapFile").addEventListener("change", async () => {
   const file = $("mapFile").files[0];
   $("mapFile").value = "";
@@ -1580,19 +1610,66 @@ $("mapFile").addEventListener("change", async () => {
   showError("");
   try {
     if (file.size > MAX_FILE_BYTES) throw new Error("too large");
-    const { ids, without, over } = idsFromMapFile(await file.text());
-    const field = $("links");
-    field.value = (field.value.trim() ? field.value.trim() + "\n" : "") + ids.join("\n");
+    mapFile = { name: file.name.slice(0, 80), ...locationsFromMapFile(await file.text()) };
+    if (!mapFile.locations.length) throw new Error("no locations");
+    const n = mapFile.locations.length,
+      looked = mapFile.locations.filter(location => !location.panoId).length;
     $("mapFileInfo").textContent =
-      `${fmt(ids.length)} ${ids.length === 1 ? "panorama" : "panoramas"} added` +
-      (without ? `; ${fmt(without)} locations have no panorama id of Google's own kind` : "") +
-      (over ? `; ${fmt(over)} more were left out, as at most ${fmt(MAX_IDS)} are checked at a time` : "") +
+      `${mapFile.name}: ${fmt(n)} ${n === 1 ? "location" : "locations"}` +
+      (looked ? `, ${fmt(looked)} of them without a panorama id (looked up by position)` : "") +
+      (mapFile.over
+        ? `; ${fmt(mapFile.over)} more are left out, as at most ${fmt(MAX_IDS)} are checked`
+        : "") +
       ".";
   } catch {
+    mapFile = null;
     $("mapFileInfo").textContent = "";
     showError("This file could not be read. Choose a map file exported from map-making.app (JSON).");
   }
+  paint();
 });
+$("checkMap").onclick = checkMapFile;
+/* Checks every location of the chosen map file: its panorama, or, when it has none, the nearest one to its
+   position. Hidden ones are found with the location's own position, view and tags, for the map file. */
+async function checkMapFile() {
+  if (!mapFile) return;
+  const { locations } = mapFile;
+  const budget = $("around").checked ? Math.min(MOST_AROUND, locations.length * setting("islandLimit")) : 0;
+  if (!beginRun("links", { budget })) return;
+  $("now").textContent = "Checking the locations of the map…";
+  const before = new Set(Object.values(found).flat());
+  let nothingNear = 0;
+  for (const location of locations)
+    addJob(async () => {
+      let id = location.panoId;
+      // a photosphere or another panorama that is not Google's own (their ids are longer): only counted
+      if (id && !PANO_ID.test(id)) return void counts.unofficial++;
+      if (!id) {
+        const nearest = await nearestPanorama(location.lat, location.lng, LOOKUP_RADIUS);
+        if (!nearest) return void nothingNear++;
+        id = nearest.id;
+      }
+      // two locations with the same panorama: checked once, under the first
+      if (seenIds.has(id)) return;
+      seenIds.add(id);
+      await checkPano(id, true, location);
+    });
+  paint();
+  await allJobsDone();
+  showFound(before);
+  if (nothingNear)
+    $("mapFileInfo").textContent +=
+      ` ${fmt(nothingNear)} ${nothingNear === 1 ? "location has" : "locations have"} no panorama within ${LOOKUP_RADIUS} m.`;
+  endRun();
+}
+/* Moves the map to what a search under "Expert" led to: the findings that were not there `before`. */
+function showFound(before) {
+  const places = Object.values(found)
+    .flat()
+    .filter(f => !before.has(f) && isLat(f.lat) && isLng(f.lng))
+    .map(f => [f.lat, f.lng]);
+  if (map && places.length) map.fitBounds(places, { padding: [40, 40], maxZoom: 17 });
+}
 $("check").onclick = checkLinks;
 async function checkLinks() {
   const { ids, unread } = idsFromText($("links").value);
@@ -1614,12 +1691,7 @@ async function checkLinks() {
   }
   paint();
   await allJobsDone();
-  // Show what these links led to.
-  const places = Object.values(found)
-    .flat()
-    .filter(f => !before.has(f) && isLat(f.lat) && isLng(f.lng))
-    .map(f => [f.lat, f.lng]);
-  if (map && places.length) map.fitBounds(places, { padding: [40, 40], maxZoom: 17 });
+  showFound(before);
   endRun();
 }
 
