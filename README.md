@@ -53,9 +53,9 @@ The third tool reads one map-making.app map file (JSON) and counts its locations
 - **Downloads:** the view shown as CSV, in the order shown, with numbers written as your spreadsheet expects them (decimal point and commas between columns, or decimal comma and semicolons; by default as in your browser), all views as an Excel file with one tab each and an "About" tab, which Google Sheets imports with its tabs, and all views as an HTML page with share bars, to open, keep, print or put online (it has no scripts and loads nothing). A button copies the view shown as a plain HTML table, to paste into a forum post or a web page.
 - **Country tags:** the map file downloads again with each location's country as a tag, the same tags as the Map Generation Tool's (your list, such as "USA"), with the same "Tag territories with" choice (both, own name or their country; France's overseas departments, Hong Kong, Macao, Åland and Svalbard always get their own name). Everything else in the file stays, tags the locations already have included, and a missing country code is filled in from the position; a code the file has is never changed.
 
-## Hidden coverage (a prototype)
+## Hidden coverage
 
-The fourth tool is a prototype and not linked from the others yet: it is published at `hidden-coverage/`. It looks for official Street View panoramas that exist but cannot be clicked on Google Maps, and sorts them by what hides them:
+The fourth tool, at `hidden-coverage/`, looks for official Street View panoramas that exist but cannot be clicked on Google Maps, and sorts them by what hides them:
 
 - **Listed only:** no blue line and no click opens it, but Google lists it for its map tile (what the "Zoom" provider of other generators finds).
 - **Direct link only:** no blue line, no click, not listed. Only its link, or a panorama next to it, leads there (much of Google Arts & Culture).
@@ -108,7 +108,7 @@ The tests drive the page in a headless browser. Google's script and the map tile
 | `src/app.js`                     | The Map Generation Tool's own app code                                              |
 | `src/unofficial/`                | Unofficial's markup, styles and own app code                                        |
 | `src/distribution/`              | Distribution's markup, styles and app code                                          |
-| `src/hidden-coverage/`           | Hidden coverage's markup, styles and app code (a prototype)                         |
+| `src/hidden-coverage/`           | Hidden coverage's markup, styles and app code                                       |
 | `src/shared/`                    | Code, markup and styles both tools use                                              |
 | `src/assemble.js`                | Puts a page's files and the shared parts together                                   |
 | `src/build.js`                   | Builds both pages into `dist/`                                                      |

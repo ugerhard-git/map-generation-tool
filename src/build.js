@@ -420,7 +420,7 @@ buildPage(
   { map: false },
 );
 
-// Hidden coverage, at hidden-coverage/ (a prototype, November 2026: not linked from the other tools):
+// Hidden coverage, at hidden-coverage/:
 // finds official Street View panoramas that cannot be clicked on Google Maps. It has the map, but asks
 // Google's own, undocumented addresses directly instead of loading Google's script, so it needs no key:
 // the panoramas of a map tile from www.google.com, and a panorama's details, the nearest panorama and

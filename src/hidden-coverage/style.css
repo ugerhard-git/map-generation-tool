@@ -6,9 +6,6 @@
 /*SHARED style.css*/
 
 /* ---------- step 1: scanning an area ---------- */
-.prototype {
-  margin: 0 0 6px;
-}
 .go-row {
   display: flex;
   gap: 8px;

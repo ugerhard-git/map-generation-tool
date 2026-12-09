@@ -1,5 +1,5 @@
-// Hidden coverage: the page's app code. A prototype, asked for by the owner in November 2026; not linked
-// from the other tools yet.
+// Hidden coverage: the page's app code. Asked for by the owner in November 2026 as a prototype; linked
+// from the other tools since December 2026.
 //
 // What it is for: Google has official Street View panoramas that cannot be reached by clicking on Google
 // Maps. Google keeps (at least) three separate records of where panoramas are, and a panorama can be
@@ -50,7 +50,7 @@
 // only those first seen since a month; a finding from that list shows the page's title and a link to it.
 //
 // Saved in the browser (localStorage, "hidden." + name): `spacing`, `maxTiles`, `parallel`,
-// `islandLimit`, `kinds` (which kinds are ticked), `area` (the scan area), `pace` (the milliseconds a request took in the last searches, for the estimate), `around` (whether the panoramas next to a link are checked too) and `view` (where the
+// `welcomed` (the first visit's help was shown), `islandLimit`, `kinds` (which kinds are ticked), `area` (the scan area), `pace` (the milliseconds a request took in the last searches, for the estimate), `around` (whether the panoramas next to a link are checked too) and `view` (where the
 // map was).
 
 /**
@@ -619,6 +619,12 @@ $("helpOk").onclick = closeDialog;
 // A "?" button opens its text in the help dialog; so do the two links under the title.
 for (const btn of document.querySelectorAll("button.help")) btn.onclick = () => openHelp(btn.dataset.help);
 $("howBtn").onclick = () => openHelp("how");
+// On the first visit in this browser, "How it works" opens by itself, as the other tools' welcome does
+// (saved as "welcomed"). Not inside another site's frame, where the app is hidden.
+if (!store.get("welcomed", false) && !FRAMED) {
+  openHelp("how");
+  store.set("welcomed", true);
+}
 $("limitsBtn").onclick = () => openHelp("limits");
 /* Opens the help dialog with the text of <template id="help-…">: its first heading is the title. A
    button in it with data-help-link="…" opens another help text in its place. */
