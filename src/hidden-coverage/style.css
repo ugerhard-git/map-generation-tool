@@ -193,3 +193,9 @@
   text-align: center;
   margin-top: 6px;
 }
+
+/* ---------- the bottom bar ---------- */
+/* The line of counters keeps its height from the start, so the bar does not grow when the first appear. */
+#tally {
+  min-height: 1.4em;
+}

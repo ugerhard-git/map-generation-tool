@@ -36,7 +36,7 @@ const WORLD = {
   // on the same stretch as "listedOnly", but left out of the list, as Google's lists do
   besideListed: { px: 230, py: 50 },
   lineOne: { px: 50, py: 150, line: true, next: ["lineTwo"], source: "scout", date: [2014, 11] },
-  lineTwo: { px: 50, py: 200, line: true, next: ["lineOne"] },
+  lineTwo: { px: 50, py: 200, line: true, next: ["lineOne"], gen1: true, date: [2008, 5] },
   noLine: { px: 200, py: 150, clickable: true, listed: true },
   // an older photo of the place of "ordinary": named by its newer photo's date, so not hidden
   olderPhoto: { px: 120, py: 120, listed: true, date: [2012, 5], newer: "ordinary" },
@@ -51,6 +51,8 @@ function describe(p) {
   const others = [p, ...(p.next || []).map(n => WORLD[n]), ...(p.newer ? [WORLD[p.newer]] : [])];
   const msg = [];
   msg[1] = [2, p.id];
+  // the size of the photo: Google's first camera (Gen 1) has 3328 × 1664, later ones are larger
+  msg[2] = [2, 2, p.gen1 ? [1664, 3328] : [8192, 16384]];
   msg[3] = [p.place ? [p.place, "en"] : null];
   msg[5] = [[]];
   msg[5][0][1] = [[null, null, p.lat, p.lng], [10], [90, 90, 0], null, "GH"];
@@ -353,7 +355,7 @@ const emptyTile = png(() => false);
     help.missing.length === 0 &&
       help.unused.length === 0 &&
       help.unlabelled === 0 &&
-      help.buttons === 11 &&
+      help.buttons === 12 &&
       help.limit,
     "every help button and link has its text, every text is reached, every button is named: " +
       JSON.stringify(help),
@@ -654,11 +656,27 @@ const emptyTile = png(() => false);
       const links = timeLeftText();
       run.started = Date.now() - 1000;
       const early = timeLeftText();
+      // the status line says what the search is doing, and the time left after it
+      run.started = Date.now() - 20000;
+      run.estimate = 1000;
+      const nowBefore = document.getElementById("now").textContent;
+      doing("Checking panoramas…");
+      paint();
+      window.__status =
+        document.getElementById("now").textContent +
+        "|" +
+        document.getElementById("tally").textContent.includes("left");
+      document.getElementById("now").textContent = nowBefore;
       jobs.length = 0;
       run = null;
       return [scanning, links, early].join("|");
-    })) === "About 30 seconds left|A few seconds left|",
+    })) === "about 30 seconds left|a few seconds left|",
     "while a search runs, the time left is worked out from its pace so far",
+  );
+  ok(
+    (await p.evaluate(() => window.__status)) === "Checking panoramas… About 30 seconds left.|false",
+    "the time left is shown in the status line, not among the counters: " +
+      (await p.evaluate(() => window.__status)),
   );
   await p.waitForFunction(() =>
     /^A scan will make about/.test(document.getElementById("estimate").textContent),
@@ -693,6 +711,44 @@ const emptyTile = png(() => false);
       (await p.textContent("#count")) === "5" &&
       (await p.textContent("#count-line")) === "2",
     "the numbers are shown: " + (await p.textContent("#now")),
+  );
+  // The counters at the bottom: pieces that do not break, each number in a box that never gets narrower
+  // during a search, so the line does not jitter or wrap back and forth.
+  const steady = await p.evaluate(() => {
+    const pieces = () => [...document.querySelectorAll("#tally span")];
+    const widthOf = label =>
+      pieces()
+        .find(x => x.textContent.endsWith(label))
+        .querySelector("b").style.minWidth;
+    const real = counts.requests;
+    const before = widthOf("requests");
+    counts.requests = 1234567;
+    paint();
+    const grown = widthOf("requests");
+    counts.requests = 5;
+    paint();
+    const kept = widthOf("requests");
+    counts.requests = real;
+    paint();
+    return {
+      labels: pieces()
+        .map(x => x.textContent.replace(/^[\d, of]+ /, ""))
+        .join("|"),
+      nowrap: pieces().every(x => getComputedStyle(x).whiteSpace === "nowrap"),
+      text: document.getElementById("tally").textContent,
+      before,
+      grown,
+      kept,
+    };
+  });
+  ok(
+    steady.labels === "map tiles|panoramas checked|requests" &&
+      steady.nowrap &&
+      !steady.text.includes("·") &&
+      steady.grown === "9ch" &&
+      steady.kept === "9ch" &&
+      parseInt(steady.before) < 9,
+    "the counters are steady pieces; a number keeps the room it has needed: " + JSON.stringify(steady),
   );
   // Text from Google goes onto the page as text.
   ok(
@@ -765,6 +821,9 @@ const emptyTile = png(() => false);
     await p.mouse.down();
     await p.mouse.move(x + dx / 2, y + dy / 2, { steps: 4 });
     await p.mouse.move(x + dx, y + dy, { steps: 4 });
+    // The map library moves a dragged handle once per screen frame, and drops the last move if the mouse
+    // is let go before that frame: wait for it, as a hand would.
+    await p.waitForTimeout(80);
     await p.mouse.up();
   };
   // A popup left open by the checks above could lie over the spots dragged here (its size depends on
@@ -797,10 +856,33 @@ const emptyTile = png(() => false);
   await p.mouse.move(inside.x - 40, inside.y, { steps: 4 });
   await p.mouse.up();
   const back = await areaNow();
+  // 40 pixels to the left, from where the handle had left it
+  const degreesPerPixel = await p.evaluate(() => 360 / (256 * 2 ** map.getZoom()));
   ok(
-    Math.abs(back.west - before.west) < (before.east - before.west) / 50 &&
+    Math.abs(moved.west - back.west - 40 * degreesPerPixel) < 2 * degreesPerPixel &&
+      Math.abs(back.east - back.west - (before.east - before.west)) < 1e-9 &&
       (await p.evaluate(() => map.dragging.enabled())),
-    "dragging the area itself moves it too, and the map can be dragged again afterwards",
+    "dragging the area itself moves it too, and the map can be dragged again afterwards: " +
+      JSON.stringify({ before: before.west, moved: moved.west, back: back.west, degreesPerPixel }),
+  );
+  // letting go of the mouse outside the map ends the drag as well (the page hears it, not only the map)
+  const inside2 = { x: inside.x - 40, y: inside.y };
+  await p.mouse.move(inside2.x, inside2.y);
+  await p.mouse.down();
+  await p.mouse.move(inside2.x + 6, inside2.y, { steps: 2 });
+  await p.evaluate(
+    at =>
+      document
+        .querySelector(".panel")
+        .dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: at.x, clientY: at.y })),
+    inside2,
+  );
+  const letGo = await areaNow();
+  await p.mouse.move(inside2.x + 60, inside2.y, { steps: 3 });
+  await p.mouse.up();
+  ok(
+    (await areaNow()).west === letGo.west && (await p.evaluate(() => map.dragging.enabled())),
+    "letting go outside the map ends the drag: the area no longer follows the mouse",
   );
   // a corner resizes it; the opposite corner stays
   await drag(".area-handle >> nth=2", -60, -60);
@@ -1002,6 +1084,67 @@ const emptyTile = png(() => false);
   });
   await p.waitForFunction(() => !document.getElementById("error").hidden);
   ok(/could not be read/.test(await p.textContent("#error")), "a file that is no map file is refused");
+
+  // ---------- Gen 1 ----------
+  // "lineTwo" is a photo of Google's first camera, on a blue line and not clickable. Unticked (as at
+  // first), it is reported, marked as Gen 1.
+  ok(
+    !(await p.isChecked("#ignoreGen1")) &&
+      (await p.evaluate(() => document.querySelector("#stepSettings #ignoreGen1") !== null)),
+    '"Ignore Gen 1 coverage" is under Settings, unticked at first',
+  );
+  const checkOne = async panoId => {
+    if (await p.isEnabled("#clear")) await p.click("#clear");
+    await p.fill("#links", panoId);
+    await p.uncheck("#around");
+    await p.click("#check");
+    await p.waitForFunction(
+      () => run === null && /found so far/.test(document.getElementById("now").textContent),
+    );
+    return p.evaluate(() => ({
+      line: found.line.length,
+      tags: found.line.length
+        ? JSON.parse(exportJson(found.line)).customCoordinates[0].extra.tags.join("|")
+        : "",
+      popup: found.line.length ? layers.line.getLayers()[0].getPopup().getContent().textContent : "",
+      counts: [counts.checked, counts.gen1].join(),
+      tally: document.getElementById("tally").textContent,
+      requests: counts.requests,
+    }));
+  };
+  const reported = await checkOne(WORLD.lineTwo.id);
+  ok(
+    reported.line === 1 &&
+      reported.tags === "Blue line, not clickable|2008|Source: launch|Gen 1" &&
+      reported.popup.includes("Photo from 2008-05 (Gen 1 camera)") &&
+      reported.counts === "1,0",
+    "a Gen 1 panorama is reported and marked: " + reported.tags,
+  );
+  await p.check("#ignoreGen1");
+  const ignored = await checkOne(WORLD.lineTwo.id);
+  ok(
+    ignored.line === 0 &&
+      ignored.counts === "0,1" &&
+      /1 Gen 1 left out/.test(ignored.tally) &&
+      ignored.requests === 1 &&
+      (await p.isEnabled("#clear")) &&
+      (await p.evaluate(() => localStorage.getItem("hidden.ignoreGen1"))) === "true",
+    "with the option ticked it is left out and counted, and nothing more is asked about it: " + ignored.tally,
+  );
+  const later = await checkOne(WORLD.lineOne.id);
+  ok(later.line === 1 && later.counts === "1,0", "panoramas of later cameras are reported as before");
+  ok(
+    (await p.evaluate(() =>
+      [1664, 3328, 3329, 6656, 8192, 0, "1664", undefined]
+        .map(height => {
+          const msg = [0, [2, "a".repeat(22)], [2, 2, [height, 1]], 0, 0, [[0, [[0, 0, 1, 2]]]]];
+          return readPano(msg).gen1 ? 1 : 0;
+        })
+        .join(""),
+    )) === "11000000",
+    "Gen 1 is told by the height of the photo: up to 3328",
+  );
+  await p.uncheck("#ignoreGen1");
 
   await p.fill("#links", "nothing here");
   await p.click("#check");

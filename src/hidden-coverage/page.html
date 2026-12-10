@@ -145,6 +145,12 @@
               <input type="text" inputmode="numeric" autocomplete="off" id="parallel" /><span>requests</span>
             </div>
           </div>
+          <div class="checkrow">
+            <label class="check"
+              ><input type="checkbox" id="ignoreGen1" /><span>Ignore Gen 1 coverage</span></label
+            >
+            <button type="button" class="help" data-help="gen1" aria-label="Help: Gen 1 coverage">?</button>
+          </div>
         </section>
 
         <!-- Expert: checking panoramas you already know, by link, id, map file or from Google Arts &
@@ -471,7 +477,7 @@
         The time comes from how long requests took in your browser in the searches before. Before the first
         search it is a guess (a fifth of a second for each request), so the first estimate can be well off;
         after one search of some size it fits your connection. While a search runs, the line at the bottom
-        shows about how much time is left.
+        that says what it is doing also says about how much time is left.
       </p>
       <p>
         An estimate is also made for an area larger than the settings allow, so that you can decide whether to
@@ -623,7 +629,7 @@
         "Download map file" saves the panoramas of the ticked kinds as a map-making.app map file
         (hidden-coverage.json); "Copy" puts the same on the clipboard, to paste into map-making.app. Each
         location has its panorama id, so it opens exactly that panorama, and these tags: its kind, the year of
-        the photo, and the source ("Source: scout").
+        the photo, the source ("Source: scout"), and "Gen 1" for a photo of Google's first camera.
       </p>
       <p>
         "Blue line without a panorama" and "No longer exists" are not in the map file, as there is no panorama
@@ -672,6 +678,28 @@
         message. Then wait a while and try a lower number.
       </p>
       <p>4 to start with; 1 to 12.</p>
+    </template>
+    <template id="help-gen1">
+      <h2>Ignore Gen 1 coverage</h2>
+      <p>
+        Gen 1 is Google's first Street View camera, used in 2007 and 2008, mostly in the United States, and in
+        parts of Australia, New Zealand, Japan and France. Its photos are small and blurry. Where Google has
+        driven the road again, the old photos are often still there but no longer clickable, so they turn up
+        here as hidden.
+      </p>
+      <p>
+        With this ticked, Gen 1 panoramas are left out of what is found, whatever their kind. They are counted
+        in the line at the bottom ("Gen 1 left out"), and a scan still goes on to the panoramas next to them.
+        It also saves requests, as nothing more is asked about a Gen 1 panorama.
+      </p>
+      <p>
+        Unticked, Gen 1 panoramas are reported like any other. Their dot says "Gen 1 camera", and they get the
+        tag "Gen 1" in the map file, so you can sort them out there.
+      </p>
+      <p>
+        A change applies to the next search. Gen 1 is told by the size of the photo; the later cameras cannot
+        all be told apart that way, so there is no such option for them.
+      </p>
     </template>
     <template id="help-islandLimit">
       <h2>Panoramas to check around each link</h2>
