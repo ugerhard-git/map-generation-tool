@@ -199,3 +199,19 @@
 #tally {
   min-height: 1.4em;
 }
+
+/* ---------- the numbers under "What was found" ---------- */
+/* Like the counters in the bottom bar: the line is there from the start, its two halves do not break,
+   and each number is a right-aligned box of even digits that keeps its room (tallyWidths in app.js). */
+#ordinary {
+  min-height: 1.5em;
+}
+#ordinary span {
+  white-space: nowrap;
+}
+#ordinary b {
+  display: inline-block;
+  text-align: right;
+  font-weight: inherit;
+  font-variant-numeric: tabular-nums;
+}

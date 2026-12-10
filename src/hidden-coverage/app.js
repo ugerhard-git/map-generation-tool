@@ -1117,24 +1117,37 @@ function paint() {
     Object.values(found).some(list => list.length) ||
     counts.checked + counts.gen1 + counts.unofficial + counts.failed > 0;
   $("clear").disabled = !!run || !any;
-  $("ordinary").textContent = counts.checked
-    ? `${fmt(counts.checked)} panoramas checked, ${fmt(counts.ordinary)} of them ordinary.`
-    : "";
-  // The counters: each is a piece that does not break, with its number in a box that keeps the room it
-  // has needed in this search (tallyWidths), so the line does not jitter or wrap back and forth as the
-  // numbers grow. Copied from the other tools' paint (src/shared/run.js).
-  const tally = $("tally");
-  tally.textContent = "";
-  const add = (n, label) => {
-    const piece = document.createElement("span"),
+  // The running numbers: each is a piece that does not break, with its number in a box that keeps the
+  // room it has needed in this search (tallyWidths), so a line does not jitter or wrap back and forth as
+  // the numbers grow. Copied from the other tools' paint (src/shared/run.js).
+  // (roomOf says how much room a number's text needs, in widths of a digit: by default one per character)
+  const piece = (n, label, roomOf = text => text.length) => {
+    const span = document.createElement("span"),
       number = document.createElement("b");
     number.textContent = typeof n === "number" ? fmt(n) : n;
-    const width = Math.max(tallyWidths.get(label) || 0, number.textContent.length);
+    const width = Math.max(tallyWidths.get(label) || 0, roomOf(number.textContent));
     tallyWidths.set(label, width);
     number.style.minWidth = width + "ch";
-    piece.append(number, " " + label);
-    tally.append(piece);
+    span.append(number, " " + label);
+    return span;
   };
+  // Under "What was found" (its labels end in "," and "." and so keep their own widths). Here the
+  // numbers stand in a sentence, so their boxes are no wider than the text: a thousands separator is
+  // about a third as wide as a digit.
+  const inSentence = text =>
+    Math.round((text.replace(/\D/g, "").length + text.replace(/\d/g, "").length * 0.3) * 10) / 10;
+  const ordinary = $("ordinary");
+  ordinary.textContent = "";
+  if (counts.checked)
+    ordinary.append(
+      piece(counts.checked, "panoramas checked,", inSentence),
+      " ",
+      piece(counts.ordinary, "of them ordinary.", inSentence),
+    );
+  // in the bar at the bottom
+  const tally = $("tally");
+  tally.textContent = "";
+  const add = (n, label) => tally.append(piece(n, label));
   if (counts.tiles) add(`${fmt(counts.tilesDone)} of ${fmt(counts.tiles)}`, "map tiles");
   if (counts.checked) add(counts.checked, "panoramas checked");
   if (counts.gen1) add(counts.gen1, "Gen 1 left out");

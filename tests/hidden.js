@@ -750,6 +750,35 @@ const emptyTile = png(() => false);
       parseInt(steady.before) < 9,
     "the counters are steady pieces; a number keeps the room it has needed: " + JSON.stringify(steady),
   );
+  // The line under "What was found" is steady in the same way.
+  const checkedLine = await p.evaluate(() => {
+    const el = document.getElementById("ordinary");
+    const widths = () => [...el.querySelectorAll("b")].map(b => b.style.minWidth).join();
+    const real = counts.checked;
+    const text = el.textContent;
+    counts.checked = 1234567;
+    paint();
+    const grown = widths();
+    counts.checked = real;
+    paint();
+    return {
+      text,
+      grown,
+      kept: widths(),
+      after: el.textContent,
+      nowrap: [...el.querySelectorAll("span")].every(x => getComputedStyle(x).whiteSpace === "nowrap"),
+      even: getComputedStyle(el.querySelector("b")).fontVariantNumeric,
+    };
+  });
+  ok(
+    checkedLine.text === "7 panoramas checked, 2 of them ordinary." &&
+      checkedLine.after === checkedLine.text &&
+      checkedLine.grown === "7.6ch,1ch" &&
+      checkedLine.kept === "7.6ch,1ch" &&
+      checkedLine.nowrap &&
+      checkedLine.even === "tabular-nums",
+    "the line under the kinds is steady too: " + JSON.stringify(checkedLine),
+  );
   // Text from Google goes onto the page as text.
   ok(
     (await p.evaluate(() => found.listed.map(f => f.id).join())).includes(WORLD.besideListed.id),
