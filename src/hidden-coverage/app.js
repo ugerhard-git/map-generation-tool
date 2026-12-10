@@ -50,7 +50,7 @@
 // only those first seen since a month; a finding from that list shows the page's title and a link to it.
 //
 // Saved in the browser (localStorage, "hidden." + name): `spacing`, `maxTiles`, `parallel`,
-// `welcomed` (the first visit's help was shown), `islandLimit`, `kinds` (which kinds are ticked), `area` (the scan area), `pace` (the milliseconds a request took in the last searches, for the estimate), `around` (whether the panoramas next to a link are checked too) and `view` (where the
+// `welcomed` (the first visit's help was shown), `ignoreGen1`, `islandLimit`, `kinds` (which kinds are ticked), `area` (the scan area), `pace` (the milliseconds a request took in the last searches, for the estimate), `around` (whether the panoramas next to a link are checked too) and `view` (where the
 // map was).
 
 /**
@@ -64,6 +64,7 @@
  * @property {string} country     two-letter code, or ""
  * @property {string} place       a name Google attaches ("Tippet Rise Art Center"), or ""
  * @property {number} heading     the direction the camera faced, in degrees
+ * @property {boolean} gen1       taken with Google's first camera (2007–2008)
  * @property {{id: string, lat: number, lng: number}[]} neighbours  the panoramas next to it
  * @property {string[]} otherDates  the ids of other photos of the same place
  * @property {boolean} newerExists  a newer photo of the same place exists
@@ -100,6 +101,11 @@ const LINE_REACH = 8;
 /* After this many requests in a row without an answer, the search stops: Google is refusing or the
    connection is gone, and going on would only pile up requests. */
 const MAX_FAILURES_IN_A_ROW = 8;
+/* Gen 1, Google's first camera (2007–2008), is told by the height of the photo Google gives: 1664
+   (3328 × 1664), where later cameras have 6656 or 8192. Anything up to twice that counts as Gen 1, as
+   in the Map Generation Tool (src/app.js, GEN1_MAX_HEIGHT; checked there on real panoramas, and here
+   again in December 2026 on San Francisco's photos of 2007 and 2008). */
+const GEN1_MAX_HEIGHT = 3328;
 const PANO_ID = /^[A-Za-z0-9_-]{22}$/;
 /* Any panorama id, also a visitor's photosphere: letters, digits, "-" and "_", of a sane length. */
 const ANY_PANO_ID = /^[A-Za-z0-9_-]{1,200}$/;
@@ -341,6 +347,7 @@ function readPano(msg) {
       neighbours.push({ id: otherId, lat: otherLat, lng: otherLng });
   });
   const heading = at(msg, 5, 0, 1, 2, 0);
+  const height = at(msg, 2, 2, 0);
   const names = [at(msg, 3, 0, 0), at(msg, 3, 2, 0, 0)].filter(n => typeof n === "string" && n.trim());
   return {
     id,
@@ -352,6 +359,7 @@ function readPano(msg) {
     country: cleanWord(at(msg, 5, 0, 1, 4), /^[A-Z]{2}$/),
     place: [...new Set(names)].join(", ").slice(0, 120),
     heading: typeof heading === "number" && Number.isFinite(heading) ? ((heading % 360) + 360) % 360 : 0,
+    gen1: typeof height === "number" && height > 0 && height <= GEN1_MAX_HEIGHT,
     neighbours,
     otherDates,
     newerExists,
@@ -655,6 +663,12 @@ for (const name of Object.keys(SETTINGS)) {
   });
 }
 
+/* "Ignore Gen 1 coverage" (a tick box under Settings, saved as "ignoreGen1"; unticked at first): panoramas
+   of Google's first camera are then counted but never reported, whatever their kind. Read when a search
+   starts (beginRun), so a change applies to the next search. */
+$("ignoreGen1").checked = store.get("ignoreGen1", false) === true;
+$("ignoreGen1").addEventListener("change", () => store.set("ignoreGen1", $("ignoreGen1").checked));
+
 /* ---------- map ---------- */
 let map = null;
 /* One layer of dots per kind, so a kind can be hidden; `scanned` outlines the areas scanned. */
@@ -798,18 +812,25 @@ function drawScanArea() {
       setScanArea(movedArea(from.area, at.lat - from.at.lat, at.lng - from.at.lng), true);
     });
     move.on("dragend", () => setScanArea(scanArea));
-    // With a mouse, the area itself can be dragged too.
+    // With a mouse, the area itself can be dragged too. The moves are taken from the page itself, not
+    // from the map: the map hands on mouse moves over its drawings only every 32 ms and drops the last
+    // ones, so the area would stop short of the mouse; and letting go outside the map must end the drag.
     rectangle.on("mousedown", e => {
       const start = { area: scanArea, at: e.latlng };
       map.dragging.disable();
-      const follow = m =>
-        setScanArea(movedArea(start.area, m.latlng.lat - start.at.lat, m.latlng.lng - start.at.lng), true);
-      map.on("mousemove", follow);
-      map.once("mouseup", () => {
-        map.off("mousemove", follow);
+      const follow = event => {
+        const at = map.mouseEventToLatLng(event);
+        setScanArea(movedArea(start.area, at.lat - start.at.lat, at.lng - start.at.lng), true);
+      };
+      const end = event => {
+        document.removeEventListener("mousemove", follow);
+        document.removeEventListener("mouseup", end);
+        follow(event);
         map.dragging.enable();
         setScanArea(scanArea);
-      });
+      };
+      document.addEventListener("mousemove", follow);
+      document.addEventListener("mouseup", end);
     });
     areaDrawing = { rectangle, corners, move, group: L.layerGroup([rectangle, ...corners, move]).addTo(map) };
   }
@@ -867,7 +888,7 @@ function drawFinding(f) {
   const facts = [
     f.artsTitle ? "Arts & Culture: " + f.artsTitle : "",
     f.place,
-    f.date ? "Photo from " + f.date : "",
+    f.date ? "Photo from " + f.date + (f.gen1 ? " (Gen 1 camera)" : "") : f.gen1 ? "Gen 1 camera" : "",
     f.source ? "Source: " + f.source : "",
     f.id || "",
   ].filter(Boolean);
@@ -950,7 +971,16 @@ const hiddenKinds = new Set(Object.keys(KINDS).filter(kind => !TICKED_AT_FIRST.i
       if (saved[kind] === false) hiddenKinds.add(kind);
     }
 }
-const counts = { requests: 0, checked: 0, ordinary: 0, unofficial: 0, failed: 0, tilesDone: 0, tiles: 0 };
+const counts = {
+  requests: 0,
+  checked: 0,
+  ordinary: 0,
+  gen1: 0, // left out as Gen 1, when "Ignore Gen 1 coverage" is ticked
+  unofficial: 0,
+  failed: 0,
+  tilesDone: 0,
+  tiles: 0,
+};
 /* The list of kinds with their numbers, each with a tick box. */
 function renderKinds() {
   $("kinds").replaceChildren(
@@ -1002,6 +1032,7 @@ const tagsFor = f =>
     KINDS[f.kind].name,
     f.date ? f.date.slice(0, 4) : "",
     f.source ? "Source: " + f.source : "",
+    f.gen1 ? "Gen 1" : "",
     f.artsPage ? "Arts & Culture" : "",
   ].filter(Boolean);
 /* The country of a position, from the built-in borders, when Google gave none. */
@@ -1061,14 +1092,18 @@ $("clear").onclick = () => {
     requests: 0,
     checked: 0,
     ordinary: 0,
+    gen1: 0,
     unofficial: 0,
     failed: 0,
     tilesDone: 0,
     tiles: 0,
   });
   $("now").textContent = "Ready.";
+  tallyWidths = new Map();
   paint();
 };
+/* The widest each counter's number has been in this search, in characters (see paint). */
+let tallyWidths = new Map();
 /* Brings the numbers, the progress and the buttons up to date. */
 function paint() {
   for (const kind of Object.keys(KINDS)) $("count-" + kind).textContent = fmt(found[kind].length);
@@ -1077,21 +1112,53 @@ function paint() {
   const inFile = exported().length;
   $("count").textContent = fmt(inFile);
   $("download").disabled = $("copy").disabled = inFile === 0;
-  const any = Object.values(found).some(list => list.length) || counts.checked > 0;
+  // anything to clear: findings, or numbers in the line at the bottom
+  const any =
+    Object.values(found).some(list => list.length) ||
+    counts.checked + counts.gen1 + counts.unofficial + counts.failed > 0;
   $("clear").disabled = !!run || !any;
-  $("ordinary").textContent = counts.checked
-    ? `${fmt(counts.checked)} panoramas checked, ${fmt(counts.ordinary)} of them ordinary.`
-    : "";
-  $("tally").textContent = [
-    timeLeftText(),
-    counts.tiles ? `${fmt(counts.tilesDone)} of ${fmt(counts.tiles)} map tiles` : "",
-    counts.checked ? `${fmt(counts.checked)} panoramas checked` : "",
-    counts.unofficial ? `${fmt(counts.unofficial)} not Google's own` : "",
-    counts.failed ? `${fmt(counts.failed)} could not be checked` : "",
-    counts.requests ? `${fmt(counts.requests)} requests` : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  // The running numbers: each is a piece that does not break, with its number in a box that keeps the
+  // room it has needed in this search (tallyWidths), so a line does not jitter or wrap back and forth as
+  // the numbers grow. Copied from the other tools' paint (src/shared/run.js).
+  // (roomOf says how much room a number's text needs, in widths of a digit: by default one per character)
+  const piece = (n, label, roomOf = text => text.length) => {
+    const span = document.createElement("span"),
+      number = document.createElement("b");
+    number.textContent = typeof n === "number" ? fmt(n) : n;
+    const width = Math.max(tallyWidths.get(label) || 0, roomOf(number.textContent));
+    tallyWidths.set(label, width);
+    number.style.minWidth = width + "ch";
+    span.append(number, " " + label);
+    return span;
+  };
+  // Under "What was found" (its labels end in "," and "." and so keep their own widths). Here the
+  // numbers stand in a sentence, so their boxes are no wider than the text: a thousands separator is
+  // about a third as wide as a digit.
+  const inSentence = text =>
+    Math.round((text.replace(/\D/g, "").length + text.replace(/\d/g, "").length * 0.3) * 10) / 10;
+  const ordinary = $("ordinary");
+  ordinary.textContent = "";
+  if (counts.checked)
+    ordinary.append(
+      piece(counts.checked, "panoramas checked,", inSentence),
+      " ",
+      piece(counts.ordinary, "of them ordinary.", inSentence),
+    );
+  // in the bar at the bottom
+  const tally = $("tally");
+  tally.textContent = "";
+  const add = (n, label) => tally.append(piece(n, label));
+  if (counts.tiles) add(`${fmt(counts.tilesDone)} of ${fmt(counts.tiles)}`, "map tiles");
+  if (counts.checked) add(counts.checked, "panoramas checked");
+  if (counts.gen1) add(counts.gen1, "Gen 1 left out");
+  if (counts.unofficial) add(counts.unofficial, "not Google's own");
+  if (counts.failed) add(counts.failed, "could not be checked");
+  if (counts.requests) add(counts.requests, "requests");
+  // While a search runs, the status line says what it is doing and about how long it will still take.
+  if (run && run.doing) {
+    const left = timeLeftText();
+    $("now").textContent = run.doing + (left ? " " + left[0].toUpperCase() + left.slice(1) + "." : "");
+  }
   if (run) {
     const waiting = jobs.length + active;
     $("fill").style.width = Math.round((100 * run.done) / Math.max(1, run.done + waiting)) + "%";
@@ -1191,6 +1258,13 @@ async function checkPano(id, given, own = null) {
   if (!pano.official) return void counts.unofficial++;
   for (const other of pano.otherDates) seenIds.add(other);
   knownCells.add(cellKey(pano.lat, pano.lng, run.spacing));
+  // "Ignore Gen 1 coverage": counted and left out, without asking Google more about it. A scan still goes
+  // on to the panoramas next to it, which may be of a later camera.
+  if (pano.gen1 && run.ignoreGen1) {
+    counts.gen1++;
+    if (run.mode === "scan") pano.neighbours.forEach(offer);
+    return;
+  }
   let kind = "ordinary";
   // An older photo of a place with a newer one is reached through "See more dates": not hidden.
   if (!pano.newerExists) {
@@ -1209,6 +1283,11 @@ async function checkPano(id, given, own = null) {
   // goes on from every panorama, as ordinary ones name the hidden ones next to them.
   if (run && (run.mode === "scan" || kind !== "ordinary")) pano.neighbours.forEach(offer);
 }
+/* Says in the status line what the search is doing now; paint adds the time left to it. */
+function doing(text) {
+  run.doing = text;
+  $("now").textContent = text;
+}
 /* Starts a search of the given mode; false when one is already going on. */
 function beginRun(mode, extra) {
   if (run) return false;
@@ -1216,6 +1295,7 @@ function beginRun(mode, extra) {
   failuresInARow = 0;
   seenIds.clear();
   knownCells.clear();
+  tallyWidths = new Map();
   run = {
     mode,
     spacing: setting("spacing"),
@@ -1226,8 +1306,10 @@ function beginRun(mode, extra) {
     started: Date.now(),
     requestsAtStart: counts.requests,
     parallel: setting("parallel"),
+    ignoreGen1: $("ignoreGen1").checked,
     estimate: null,
     lastPass: false,
+    doing: "",
     ...extra,
   };
   $("fill").style.width = "0%";
@@ -1486,8 +1568,9 @@ function scheduleEstimate() {
 }
 /* How long the map must rest before its area is estimated, in milliseconds. */
 const ESTIMATE_DELAY = 800;
-/* While a search runs: the time it still needs, from the requests made so far and those still to come
-   (two for every job waiting; for a scan, at least what the estimate said). "" in the first seconds. */
+/* While a search runs: the time it still needs ("about 40 seconds left"), from the requests made so far
+   and those still to come (two for every job waiting; for a scan, at least what the estimate said). "" in
+   the first seconds. Shown after what the search is doing, in the status line (see paint). */
 function timeLeftText() {
   if (!run || run.stopped) return "";
   const elapsed = Date.now() - run.started,
@@ -1495,8 +1578,7 @@ function timeLeftText() {
   if (elapsed < 3000 || made < 20) return "";
   const waiting = jobs.length + active;
   const left = run.lastPass ? waiting : Math.max(2 * waiting, run.estimate ? run.estimate - made : 0);
-  const text = durationText((left * elapsed) / made / 1000) + " left";
-  return text[0].toUpperCase() + text.slice(1);
+  return durationText((left * elapsed) / made / 1000) + " left";
 }
 /* After a search of some size: the pace it had, saved for the next estimates (half the old value, half
    the new, so one slow search does not decide). */
@@ -1537,7 +1619,7 @@ async function scan() {
   paint();
 
   // 1. Every tile's list and blue lines.
-  $("now").textContent = "Reading the map tiles…";
+  doing("Reading the map tiles…");
   const lists = [];
   for (const tile of tiles)
     addJob(async () => {
@@ -1552,14 +1634,14 @@ async function scan() {
 
   // 2. One panorama per cell, and the panoramas next to each.
   if (!run.stopped) {
-    $("now").textContent = "Checking panoramas…";
+    doing("Checking panoramas…");
     for (const list of lists) list.forEach(offer);
     await allJobsDone();
   }
 
   // 3. Blue lines with no known panorama near them.
   if (!run.stopped) {
-    $("now").textContent = "Checking blue lines without a known panorama…";
+    doing("Checking blue lines without a known panorama…");
     run.lastPass = true;
     for (const tile of tiles)
       addJob(async () => {
@@ -1642,7 +1724,7 @@ async function checkMapFile() {
   const { locations } = mapFile;
   const budget = $("around").checked ? Math.min(MOST_AROUND, locations.length * setting("islandLimit")) : 0;
   if (!beginRun("links", { budget })) return;
-  $("now").textContent = "Checking the locations of the map…";
+  doing("Checking the locations of the map…");
   const before = new Set(Object.values(found).flat());
   let nothingNear = 0;
   for (const location of locations)
@@ -1689,7 +1771,7 @@ async function checkLinks() {
     showError(
       `${fmt(unread)} ${unread === 1 ? "line has" : "lines have"} no panorama id and ${unread === 1 ? "was" : "were"} left out.`,
     );
-  $("now").textContent = "Checking panoramas…";
+  doing("Checking panoramas…");
   const before = new Set(Object.values(found).flat());
   for (const id of ids) {
     seenIds.add(id);
