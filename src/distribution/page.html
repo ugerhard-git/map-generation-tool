@@ -132,6 +132,21 @@
           </button>
           <p class="msg note" id="tagStatus" role="status" hidden></p>
         </section>
+
+        <!-- Step 5: the distribution as a settings file of the Map Generation Tool (app.js: step 5) -->
+        <section class="step" id="stepMapgen">
+          <h2><span class="n">5</span>Make a map like this one</h2>
+          <p class="hint">
+            Downloads a settings file for the <a href="../">Map Generation Tool</a> with this map's countries
+            and their shares as a distribution of your own, and its number of locations. Load it there with
+            "Settings file", then "Load settings from a file". Settings the file does not name (radius, tags,
+            years and so on) go back to their defaults.
+          </p>
+          <button type="button" class="btn primary" id="downloadMapgen" disabled>
+            Download settings file
+          </button>
+          <p class="msg note" id="mapgenStatus" role="status" hidden></p>
+        </section>
       </div>
 
       <!-- The table of the chosen view (app.js: the table) -->
