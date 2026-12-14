@@ -182,12 +182,12 @@ const { openPage, search, searchEnded } = require("./helpers.js");
   // The tags alone: every panorama is kept, with its word; without an answer, without the tags
   await p.check("#sourceAny");
   const before = asked.length;
-  await answerWith(["LAUNCH", "SCOUT", "FLOOR", "FAIL", "ODD"]);
+  await answerWith(["LAUNCH", "SCOUT", "FLOOR", "ODD"]);
   await search(p, { country: "Malta", target: 40 });
   await searchEnded(p);
   ok(
     (await tags()) ===
-      "FAIL: Malta | FLOOR: Malta,Source: scout,Indoor | LAUNCH: Malta,Source: launch | ODD: Malta | SCOUT: Malta,Source: scout",
+      "FLOOR: Malta,Source: scout,Indoor | LAUNCH: Malta,Source: launch | ODD: Malta | SCOUT: Malta,Source: scout",
     "with the tags ticked and any source: " + (await tags()),
   );
   ok(
@@ -198,6 +198,16 @@ const { openPage, search, searchEnded } = require("./helpers.js");
   ok(
     (await p.evaluate(() => stats.sourceUnknown + stats.otherSource)) === 0,
     "nothing is left out for its source",
+  );
+  // A panorama whose details never come is kept too, without the tags. In a search of its own: it is kept
+  // only after its request has failed twice, so in a search with the other kinds those filled every place
+  // first now and then, and the test failed by chance (on GitHub, for d9abf0b's merge).
+  await answerWith(["FAIL"]);
+  await search(p, { country: "Malta", target: 3 });
+  await searchEnded(p);
+  ok(
+    (await tags()) === "FAIL: Malta" && (await p.evaluate(() => results.length)) === 3,
+    "without an answer about its source, a panorama is kept without the tags: " + (await tags()),
   );
 
   // Google stops answering: "Only scout" stops the search and says so
