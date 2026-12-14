@@ -960,7 +960,7 @@ $("downloadMapgen").addEventListener("click", () => {
   if (result.leftOut.length > 6) names.push(`${result.leftOut.length - 6} more`);
   $("mapgenStatus").textContent =
     `${fmt(result.countries)} ${result.countries === 1 ? "country" : "countries and territories"}, ` +
-    `${fmt(result.locations)} locations.` +
+    `${fmt(result.locations)} location${result.locations === 1 ? "" : "s"}.` +
     (out
       ? ` Left out, as the Map Generation Tool cannot search there: ${fmt(out)} location${out === 1 ? "" : "s"}` +
         (names.length
