@@ -20,6 +20,9 @@
 // Step 4 downloads the map file again, every location tagged with its country (the same tags as the other
 // tools), its other tags and fields kept, and missing country codes filled in.
 //
+// Step 5 downloads the distribution as a settings file of the Map Generation Tool, to make a map like
+// this one there.
+//
 // Saved in the browser (localStorage, "distribution." + name): `view`, `numberFormat` and `territoryTag`.
 
 /* ---------- constants ---------- */
@@ -854,6 +857,120 @@ $("downloadTagged").addEventListener("click", () => {
   $("tagStatus").hidden = false;
 });
 
+/* ---------- step 5: a settings file of the Map Generation Tool ---------- */
+/* The Map Generation Tool keeps distributions of one's own in the browser; the one way in from a file is
+   its settings file ("Settings file", "Load settings from a file"; src/shared/settings-file.js), which
+   can carry one: the countries (`countries`, with `scope` "countries"), `distribution` "own" and `own`
+   with the shares, read by cleanSettings and cleanOwn there. Shares are percentages (the owner's choice,
+   December 2026), so the same proportions work for any number of locations; the number of locations is
+   set to the map's. Settings the file leaves out get their defaults when it is loaded. */
+const MAPGEN_SETTINGS_FORMAT = "map-generation-tool settings";
+const MAPGEN_TARGET_MAX = 130000; // TARGET_MAX in src/shared/data.js
+const MAPGEN_NAME_MAX = 40; // the length cleanOwn keeps of a distribution's name
+/* The countries and territories the Map Generation Tool can search: COVERAGE in src/app.js, copied
+   because this page is built without that tool's code. tests/distribution.js checks they are the same. */
+const MAPGEN_COUNTRIES = (
+  "AD AE AL AR AS AT AU AX BA BD BE BG BM BO BR BT BW BY CA CC CH CL CO CR CW CX CY CZ DE DK DO EC EE EG ES FI " +
+  "FO FR GB GE GH GI GL GR GT GU HK HR HU ID IE IL IM IN IS IT JE JO JP KE KG KH KR KZ LA LB LI LK LS LT LU LV " +
+  "MC ME MG MK ML MN MO MP MT MX MY NA NG NL NO NP NZ OM PA PE PH PK PL PR PS PT PY QA RE RO RS RU RW SE SG SI " +
+  "SK SM SN ST SZ TH TN TR TW UA UG US UY VI VN XK ZA"
+).split(" ");
+
+/**
+ * Percentages with two decimals that add up to exactly 100 (the largest takes the rounding), as the Map
+ * Generation Tool keeps them. A count too small to reach 0.01% is left out, and the rest shared again.
+ * @param {Record<string, number>} counts
+ * @returns {Record<string, number>}
+ */
+function percentages(counts) {
+  let entries = Object.entries(counts).filter(([, n]) => n > 0);
+  for (;;) {
+    const sum = entries.reduce((s, [, n]) => s + n, 0);
+    if (!sum) return {};
+    const kept = entries.filter(([, n]) => Math.round((n / sum) * 10000) > 0);
+    if (kept.length < entries.length) {
+      entries = kept;
+      continue;
+    }
+    const out = Object.fromEntries(entries.map(([c, n]) => [c, Math.round((n / sum) * 10000) / 100]));
+    const largest = [...entries].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0];
+    const rest = 100 - Object.values(out).reduce((s, v) => s + v, 0);
+    out[largest] = Math.round((out[largest] + rest) * 100) / 100;
+    return out;
+  }
+}
+
+/**
+ * The map's distribution as a settings file of the Map Generation Tool. Every country and territory on its
+ * own (as that tool lists them: Puerto Rico apart from the United States), those it can search only.
+ * @param {ReturnType<typeof countPlaces>} tally
+ * @param {string} name the map's name, for the distribution's name
+ * @returns {{ text: string, countries: number, locations: number,
+ *   leftOut: { name: string, count: number }[], noCountry: number }}
+ */
+function mapgenSettings(tally, name) {
+  const counts = {},
+    leftOut = [];
+  for (const [code, n] of Object.entries(tally.codes)) {
+    if (!code) continue;
+    if (MAPGEN_COUNTRIES.includes(code)) counts[code] = n;
+    else leftOut.push({ name: placeName(code), count: n });
+  }
+  const values = percentages(counts);
+  // Too small for 0.01%: left out too.
+  for (const [code, n] of Object.entries(counts))
+    if (!Object.hasOwn(values, code)) leftOut.push({ name: placeName(code), count: n });
+  leftOut.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  const countries = Object.keys(values).sort((a, b) => counts[b] - counts[a] || a.localeCompare(b));
+  const locations = countries.reduce((s, c) => s + counts[c], 0);
+  const settings = {
+    scope: "countries",
+    countries,
+    distribution: "own",
+    own: {
+      mode: "percent",
+      values: Object.fromEntries(countries.map(c => [c, values[c]])),
+      name: [...(name || "Distribution")].slice(0, MAPGEN_NAME_MAX).join("").trim(),
+    },
+    target: Math.min(MAPGEN_TARGET_MAX, Math.max(1, locations)),
+  };
+  const file = { format: MAPGEN_SETTINGS_FORMAT, version: 1, saved: new Date().toISOString(), settings };
+  return {
+    text: JSON.stringify(file, null, 2) + "\n",
+    countries: countries.length,
+    locations,
+    leftOut,
+    noCountry: tally.codes[""] || 0,
+  };
+}
+
+$("downloadMapgen").addEventListener("click", () => {
+  if (!map) return;
+  const name = map.name || map.fileName.replace(/\.json$/i, "");
+  const result = mapgenSettings(map.tally, name);
+  if (!result.countries) {
+    $("mapgenStatus").textContent =
+      "None of this map's countries can be searched in the Map Generation Tool, so there is nothing to download.";
+    $("mapgenStatus").hidden = false;
+    return;
+  }
+  download(result.text, downloadBase() + ".settings.json", "application/json");
+  const out = result.leftOut.reduce((s, l) => s + l.count, 0) + result.noCountry;
+  const names = result.leftOut.slice(0, 6).map(l => `${l.name} (${fmt(l.count)})`);
+  if (result.leftOut.length > 6) names.push(`${result.leftOut.length - 6} more`);
+  $("mapgenStatus").textContent =
+    `${fmt(result.countries)} ${result.countries === 1 ? "country" : "countries and territories"}, ` +
+    `${fmt(result.locations)} locations.` +
+    (out
+      ? ` Left out, as the Map Generation Tool cannot search there: ${fmt(out)} location${out === 1 ? "" : "s"}` +
+        (names.length
+          ? ` (${names.join(", ")}${result.noCountry ? ", and those in no country" : ""})`
+          : " in no country") +
+        "."
+      : "");
+  $("mapgenStatus").hidden = false;
+});
+
 /* ---------- the page ---------- */
 
 /** @type {null | { name: string, fileName: string, skipped: number, tally: ReturnType<typeof countPlaces> }} */
@@ -898,7 +1015,7 @@ async function loadFile(file) {
     read,
     places,
   };
-  $("tagStatus").hidden = true;
+  $("tagStatus").hidden = $("mapgenStatus").hidden = true;
   render();
 }
 function showError(text) {
@@ -1006,7 +1123,14 @@ const shareText = s => (s > 0 && s < 0.00005 ? "<0.01%" : (s * 100).toFixed(2) +
 function render() {
   const view = currentView();
   $("viewHint").textContent = VIEW_HINTS[view];
-  for (const id of ["downloadCsv", "downloadXlsx", "downloadHtml", "copyTable", "downloadTagged"])
+  for (const id of [
+    "downloadCsv",
+    "downloadXlsx",
+    "downloadHtml",
+    "copyTable",
+    "downloadTagged",
+    "downloadMapgen",
+  ])
     $(id).disabled = !map;
   $("empty").hidden = !!map;
   $("result").hidden = !map;

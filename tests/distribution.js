@@ -2,7 +2,7 @@
 // a CSV of the view shown and an Excel file with one tab per view. The page has no map and no Google, so
 // nothing outside is simulated: every request that is not the page itself is refused.
 const { chromium } = require("./pw.js");
-const { DISTRIBUTION, isSite, serveSite, SPLIT } = require("./site.js");
+const { DISTRIBUTION, PAGE, isSite, serveSite, SPLIT } = require("./site.js");
 const fs = require("fs");
 
 /* The files of a zip archive stored without compression, as the page writes them: name -> text. Also
@@ -68,7 +68,8 @@ function unzip(buf) {
       (await p.isDisabled("#downloadCsv")) &&
       (await p.isDisabled("#downloadXlsx")) &&
       (await p.isDisabled("#downloadHtml")) &&
-      (await p.isDisabled("#copyTable")),
+      (await p.isDisabled("#copyTable")) &&
+      (await p.isDisabled("#downloadMapgen")),
     "before a file: a note to choose one, downloads greyed out",
   );
   const links = await p.$$eval(".other-tool a", as => as.map(a => a.getAttribute("href")).join());
@@ -312,9 +313,89 @@ function unzip(buf) {
       copied.split("\n").slice(0, 4).join("\n  "),
   );
 
+  // Step 5: the distribution as a settings file of the Map Generation Tool
+  const [m] = await Promise.all([p.waitForEvent("download"), p.click("#downloadMapgen")]);
+  ok(
+    m.suggestedFilename() === "test-world-distribution.settings.json",
+    "the settings file: " + m.suggestedFilename(),
+  );
+  const settingsText = fs.readFileSync(await m.path(), "utf8");
+  const sf = JSON.parse(settingsText);
+  ok(
+    sf.format === "map-generation-tool settings" &&
+      sf.version === 1 &&
+      JSON.stringify(sf.settings) ===
+        JSON.stringify({
+          scope: "countries",
+          countries: ["DE", "FR", "PR", "GU", "HK", "RE", "US"],
+          distribution: "own",
+          own: {
+            mode: "percent",
+            values: { DE: 27.28, FR: 18.18, PR: 18.18, GU: 9.09, HK: 9.09, RE: 9.09, US: 9.09 },
+            name: "Test: World",
+          },
+          target: 11,
+        }),
+    "every country and territory on its own, shares in percent adding up to 100, the map's number of locations: " +
+      JSON.stringify(sf.settings),
+  );
+  ok(
+    /^7 countries and territories, 11 locations\. Left out, as the Map Generation Tool cannot search there: 1 location in no country\./.test(
+      await p.textContent("#mapgenStatus"),
+    ),
+    "the page says what went in and what was left out: " + (await p.textContent("#mapgenStatus")),
+  );
+  const pct = await p.evaluate(() => [
+    percentages({ A: 1, B: 30000 }),
+    percentages({ A: 1, B: 1, C: 1 }),
+    percentages({}),
+  ]);
+  ok(
+    JSON.stringify(pct) === JSON.stringify([{ B: 100 }, { A: 33.34, B: 33.33, C: 33.33 }, {}]),
+    "a share under 0.01% is left out, and the rest always add up to 100: " + JSON.stringify(pct),
+  );
+  // The Map Generation Tool itself reads the file as it is
+  const mg = await ctx.newPage();
+  await mg.route("**/*", r =>
+    isSite(r.request().url()) ? serveSite(r) : r.fulfill({ status: 204, body: "" }),
+  );
+  await mg.goto(PAGE);
+  const read = await mg.evaluate(text => readSettingsFile(text), settingsText);
+  ok(
+    !read.error &&
+      read.notes.length === 0 &&
+      read.settings.distribution === "own" &&
+      JSON.stringify(read.settings.countries) === JSON.stringify(sf.settings.countries) &&
+      // (the tool keeps the shares in its own order of countries)
+      JSON.stringify(Object.entries(read.settings.own.values).sort()) ===
+        JSON.stringify(Object.entries(sf.settings.own.values).sort()) &&
+      read.settings.own.mode === "percent" &&
+      read.settings.own.name === "Test: World" &&
+      read.settings.target === 11,
+    "the Map Generation Tool reads it without a note, every country and share kept: " +
+      JSON.stringify(read.error || read.notes),
+  );
+  await mg.close();
+  // The countries the Map Generation Tool can search, copied into this page, are that tool's
+  const coverage = file =>
+    /\(\s*((?:"[A-Z ]*"\s*\+?\s*)+)\)\.split\(" "\)/
+      .exec(
+        fs
+          .readFileSync(require("path").join(__dirname, "..", file), "utf8")
+          .split(/COVERAGE = |MAPGEN_COUNTRIES = /)[1],
+      )[1]
+      .replace(/"\s*\+?\s*"?/g, "")
+      .trim();
+  ok(
+    coverage("src/app.js") === coverage("src/distribution/app.js"),
+    "Distribution's list of searchable countries is the Map Generation Tool's (COVERAGE in src/app.js)",
+  );
+
   // Files that are not maps
   // (reading a file takes a moment: each check waits for its message or table first)
-  const settled = (test, ...arg) => p.waitForFunction(test, ...arg, { timeout: 5000 }).catch(() => {});
+  // (waits for the page's finished state, never for "Reading …"; a wait that runs out fails the test)
+  const settled = (test, ...arg) =>
+    p.waitForFunction(test, ...arg, { timeout: 10000 }).catch(() => ok(false, "the page settled: " + test));
   await upload("bad.json", "{ not json");
   await settled(() => !document.getElementById("fileError").hidden);
   ok(
@@ -369,7 +450,7 @@ function unzip(buf) {
     ],
   };
   await upload("tags.json", JSON.stringify(tagMap));
-  await settled(() => /“Tags”/.test(document.getElementById("fileInfo").textContent));
+  await settled(() => /^“Tags”: 6 locations/.test(document.getElementById("fileInfo").textContent));
   const T = await p.evaluate(() => ({
     US: countryTag("US"),
     PR: countryTag("PR"),
@@ -436,11 +517,38 @@ function unzip(buf) {
   );
   // map-making.app's plain list stays a list
   await upload("plain-list.json", JSON.stringify([{ lat: 41.9, lng: 12.5, countryCode: "IT" }]));
-  await settled(() => /plain-list|1 location/.test(document.getElementById("fileInfo").textContent));
+  await settled(() => /^1 location in 1 country/.test(document.getElementById("fileInfo").textContent));
   out = await tagged("both");
   ok(
     Array.isArray(out.data) && JSON.stringify(out.data[0].extra) === JSON.stringify({ tags: [T.IT] }),
     "map-making.app's plain list comes back as a list: " + JSON.stringify(out.data),
+  );
+
+  // Step 5 with places the Map Generation Tool cannot search
+  await upload(
+    "mixed.json",
+    JSON.stringify([
+      { lat: 52.52, lng: 13.4, countryCode: "DE" },
+      { lat: 10.5, lng: -66.9, countryCode: "VE" }, // Venezuela: no official coverage
+      { lat: 10.5, lng: -66.9, countryCode: "VE" },
+      { lat: 30, lng: -40, countryCode: null }, // at sea
+    ]),
+  );
+  await settled(() => /^4 locations in 2 countries/.test(document.getElementById("fileInfo").textContent));
+  const [m2] = await Promise.all([p.waitForEvent("download"), p.click("#downloadMapgen")]);
+  const s2 = JSON.parse(fs.readFileSync(await m2.path(), "utf8")).settings;
+  ok(
+    JSON.stringify(s2.own.values) === JSON.stringify({ DE: 100 }) &&
+      s2.target === 1 &&
+      s2.own.name === "mixed",
+    "only countries it can search go in, named after the file when the map has no name: " +
+      JSON.stringify(s2),
+  );
+  ok(
+    /Left out, as the Map Generation Tool cannot search there: 3 locations \(Venezuela \(2\), and those in no country\)/.test(
+      await p.textContent("#mapgenStatus"),
+    ),
+    "the places left out are named: " + (await p.textContent("#mapgenStatus")),
   );
 
   // A tampered saved view falls back to the default
