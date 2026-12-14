@@ -9,7 +9,7 @@
 const HISTORY_MAX = 20;
 /**
  * The settings of a search, as kept in the history. Each tool adds its filters (toolSettings): the Map
- * Generation Tool noRoadName, arrows, camGen4, camGen23, camBad, noBadCamera and useOlder; Unofficial
+ * Generation Tool noRoadName, arrows, camGen4, camGen23, camBad, noBadCamera, useOlder and source; Unofficial
  * full360, minHeight, uploaderMode and uploaderNames.
  * @typedef {object} SearchSettings
  * @property {"countries"|"continent"|"world"} scope
@@ -26,6 +26,7 @@ const HISTORY_MAX = 20;
  * @property {boolean} camBad
  * @property {boolean} noBadCamera  leave out bad camera coverage (only without chosen cameras)
  * @property {boolean} useOlder     use an older photo at the spot instead of bad camera, if there is one
+ * @property {"any"|"scout"} source  only photos Google marks "scout" (settings from before: "any")
  * @property {boolean} full360      (Unofficial) whole 360° photos only
  * @property {number} minHeight     (Unofficial) the smallest image height, in pixels; 0 for any
  * @property {"any"|"exclude"|"only"} uploaderMode  (Unofficial) whose photos

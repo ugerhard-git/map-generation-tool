@@ -250,6 +250,29 @@
       </p>
       <p>It is greyed out unless cameras are ticked or "No bad camera" is.</p>
     </template>
+    <template id="help-source">
+      <h2>Source</h2>
+      <p>
+        Google marks each of its panoramas with a word for where it comes from. Almost all car coverage says
+        "launch". A small part says "scout": in a sample of random spots in seven countries, about 1 in 50,
+        all from 2010 to 2019, on trails, ski slopes and the like. Most museum tours and other special
+        collections say "scout" too.
+      </p>
+      <p>
+        <b>Only "scout"</b> keeps just those. Indoor panoramas are then looked for too, which other searches
+        leave out. As only about 1 panorama in 50 matches, such a search takes much longer, and countries with
+        little of it give up; a larger number under "Give up on a country after" helps.
+      </p>
+      <p>
+        The word is Google's own and explained nowhere, so what it covers can change. It is read with one more
+        request to Google for each panorama, which needs no key. That request is not an official one: if
+        Google stops answering it, the search stops and says so.
+      </p>
+      <p>
+        Panoramas that cannot be clicked on Google Maps are not found this way; for those, see
+        <a href="hidden-coverage/">Hidden coverage</a>.
+      </p>
+    </template>
     <template id="help-direction">
       <h2>Direction</h2>
       <ul>
@@ -286,6 +309,18 @@
         The country tag is the country's usual English name, in a few cases shortened, such as "USA" and
         "UAE". A territory, such as Puerto Rico or Gibraltar, gets its own name and its country's tag ("Puerto
         Rico" and "USA") by default; "Tag territories with" can choose only one of the two.
+      </p>
+      <p>
+        <b>Google's source word</b> and <b>"Indoor"</b> are different: they need one more request to Google
+        for each location, so they must be ticked before the search. Locations found while they were unticked
+        do not get them.
+      </p>
+      <p>
+        The source word is "scout", "launch" or another of Google's words (see "Source" under "Photos").
+        "Indoor" is a hint, not a certainty: a location gets it when Google gives it a named floor of a
+        building with several floors. Of such panoramas looked at, 7 of 8 were inside and the rest in a yard
+        or garden of the building; about a third of indoor panoramas have no floor and get no tag. That is why
+        there is no tag "Outdoor".
       </p>
     </template>
     <!-- The app: settings panel on the left, map on the right (stacked on phones) -->
@@ -393,6 +428,20 @@
                 <button type="button" class="help" data-help="useOlder" aria-label="Help: older photos">
                   ?
                 </button>
+              </div>
+              <!-- Where Google says a photo comes from (app.js: panorama details): one choice -->
+              <div class="field" role="radiogroup" aria-labelledby="sourceTitle">
+                <div class="labelrow">
+                  <div class="label" id="sourceTitle">Source</div>
+                  <button type="button" class="help" data-help="source" aria-label="Help: source">?</button>
+                </div>
+                <label class="radio"
+                  ><input type="radio" name="source" id="sourceAny" value="any" checked />Any</label
+                >
+                <label class="radio"
+                  ><input type="radio" name="source" id="sourceScout" value="scout" />Only "scout" (trails and
+                  other special collections, indoors too)</label
+                >
               </div>
               <button type="button" class="linkbtn reset" data-reset="morePhotos">Reset to defaults</button>
             </details>
@@ -703,6 +752,16 @@
                 <label class="check"
                   ><input type="checkbox" id="tagCamera" /><span
                     >The camera (Gen 4, Gen 2/3, Bad camera)</span
+                  ></label
+                >
+                <label class="check"
+                  ><input type="checkbox" id="tagSource" /><span
+                    >Google's source word ("Source: scout", "Source: launch")</span
+                  ></label
+                >
+                <label class="check"
+                  ><input type="checkbox" id="tagFloor" /><span
+                    >"Indoor", where Google gives a floor of a building</span
                   ></label
                 >
               </div>
