@@ -393,7 +393,9 @@ function unzip(buf) {
 
   // Files that are not maps
   // (reading a file takes a moment: each check waits for its message or table first)
-  const settled = (test, ...arg) => p.waitForFunction(test, ...arg, { timeout: 5000 }).catch(() => {});
+  // (waits for the page's finished state, never for "Reading …"; a wait that runs out fails the test)
+  const settled = (test, ...arg) =>
+    p.waitForFunction(test, ...arg, { timeout: 10000 }).catch(() => ok(false, "the page settled: " + test));
   await upload("bad.json", "{ not json");
   await settled(() => !document.getElementById("fileError").hidden);
   ok(
@@ -448,7 +450,7 @@ function unzip(buf) {
     ],
   };
   await upload("tags.json", JSON.stringify(tagMap));
-  await settled(() => /“Tags”/.test(document.getElementById("fileInfo").textContent));
+  await settled(() => /^“Tags”: 6 locations/.test(document.getElementById("fileInfo").textContent));
   const T = await p.evaluate(() => ({
     US: countryTag("US"),
     PR: countryTag("PR"),
@@ -515,7 +517,7 @@ function unzip(buf) {
   );
   // map-making.app's plain list stays a list
   await upload("plain-list.json", JSON.stringify([{ lat: 41.9, lng: 12.5, countryCode: "IT" }]));
-  await settled(() => /plain-list|1 location/.test(document.getElementById("fileInfo").textContent));
+  await settled(() => /^1 location in 1 country/.test(document.getElementById("fileInfo").textContent));
   out = await tagged("both");
   ok(
     Array.isArray(out.data) && JSON.stringify(out.data[0].extra) === JSON.stringify({ tags: [T.IT] }),
@@ -532,7 +534,7 @@ function unzip(buf) {
       { lat: 30, lng: -40, countryCode: null }, // at sea
     ]),
   );
-  await settled(() => /mixed|4 locations/.test(document.getElementById("fileInfo").textContent));
+  await settled(() => /^4 locations in 2 countries/.test(document.getElementById("fileInfo").textContent));
   const [m2] = await Promise.all([p.waitForEvent("download"), p.click("#downloadMapgen")]);
   const s2 = JSON.parse(fs.readFileSync(await m2.path(), "utf8")).settings;
   ok(
