@@ -51,8 +51,8 @@
  * SAVED IN THE BROWSER (localStorage, each name starts with "mapgen.", see `store`)
  *   scope ("countries", "continent" or "world"), countries (codes; the older single "country" is moved
  *   over on load), continent, distribution (a Vali map, "continent", "own" or "preset:<id>"), own (the distribution of one's own being
- *   edited), presets (saved distributions of one's own), noRoadName, notMajorRoad, arrows ("any", "end", "intersection" or "none"; the older tick box "deadEnd" is moved over on load), yearsOn, yearFrom, monthFrom, yearTo (a year or "now"), monthTo, camGen4, camGen23, camBad, noBadCamera, useOlder, target,
- *   radius, giveUpAfter, giveUpOn, viewDirection, carAngle, dirFrom, dirTo, tiltMode, tilt, tiltMin, tiltMax, zoomMode, zoom, zoomMin, zoomMax (camera view), mapName, tagCountry, tagNoRoadName, tagDeadEnd, tagIntersection, tagNoArrows, tagYear, tagDate, sizeLimitOn, sizeLimit (the largest map file), territoryTag (how territories are tagged: "both", "own" or "parent"), tagCamera (which tags the export
+ *   edited), presets (saved distributions of one's own), noRoadName, notMajorRoad, arrows ("any", "end", "intersection" or "none"; the older tick box "deadEnd" is moved over on load), yearsOn, yearFrom, monthFrom, yearTo (a year or "now"), monthTo, camGen4, camGen23, camBad, noBadCamera, useOlder, source ("any" or "scout": Google's word for where a photo comes from), target,
+ *   radius, giveUpAfter, giveUpOn, viewDirection, carAngle, dirFrom, dirTo, tiltMode, tilt, tiltMin, tiltMax, zoomMode, zoom, zoomMin, zoomMax (camera view), mapName, tagCountry, tagNoRoadName, tagDeadEnd, tagIntersection, tagNoArrows, tagYear, tagDate, sizeLimitOn, sizeLimit (the largest map file), territoryTag (how territories are tagged: "both", "own" or "parent"), tagCamera, tagSource, tagFloor (the tag "Indoor"; the name tagIndoor belonged to an option that was removed) (which tags the export
  *   gets; the older single tagFeatures is moved over to both on load), openSections (the open "More options" sections), welcomed (first-visit
  *   dialog seen), history (the last 20 searches' settings, see "history of searches"; never the key) and
  *   historyOn (whether that history is kept).
@@ -87,6 +87,9 @@
  * @property {boolean} [intersection] three or more arrows
  * @property {boolean} [noArrows] no arrows at all: a photo on its own
  * @property {string} [camera]   "gen4", "gen23", "badcam", or "" when not known (see cameraOf)
+ * @property {string} [source]   Google's word for where the photo comes from ("launch", "scout"), or ""
+ *                               when it was not asked or not known (see "panorama details")
+ * @property {boolean} [indoor]  Google gives a floor of a building for it (see "panorama details")
  */
 /**
  * One arrow of a panorama: the direction to a neighbouring panorama and the road name shown on it.
@@ -165,6 +168,9 @@ const GIVE_UP_DEFAULT = 2000; // random spots in a row without a new location be
    that Google gives for "outdoor" too, and nothing in Google's answer tells them apart. They are rare in
    the results, as a random spot almost always has the street outside nearer. */
 const LOOKUP_SOURCES = ["google", "outdoor"];
+/* With "Only scout" (see "panorama details"), indoor panoramas are wanted too: official coverage of any
+   kind (the owner's choice, December 2026). */
+const LOOKUP_SOURCES_SCOUT = ["google"];
 /* Words for the camera view (see "camera view"): what "Along the road" is called, what the camera's
    angle is measured from, and the drawings. */
 const VIEW_WORDS = {
@@ -342,8 +348,18 @@ const arrows = () => document.querySelector("input[name=arrows]:checked")?.value
       updateMapName();
     };
 }
+/* The source asked for: "any", or "scout" for only the photos Google marks with that word (see "panorama
+   details"). One choice, saved as "source". */
+const SOURCES = ["any", "scout"];
+const sourceChosen = () => document.querySelector("input[name=source]:checked")?.value || "any";
+setRadio("source", SOURCES.includes(store.get("source")) ? store.get("source") : "any");
+for (const r of document.querySelectorAll("input[name=source]"))
+  r.addEventListener("change", () => {
+    store.set("source", sourceChosen());
+    updateMapName();
+  });
 /* What each location must have: { noRoadName, notMajorRoad, arrows, years: {from, to} | null, cameras,
-   noBadCamera }. "No bad camera" does not apply when cameras are chosen: the choice already says. */
+   noBadCamera, source }. "No bad camera" does not apply when cameras are chosen: the choice already says. */
 const wanted = () => ({
   noRoadName: $("noRoadName").checked,
   notMajorRoad: $("notMajorRoad").checked,
@@ -354,6 +370,7 @@ const wanted = () => ({
   years: years(),
   cameras: cameras(),
   noBadCamera: $("noBadCamera").checked && !cameras(),
+  source: sourceChosen(),
 });
 for (const id of ["noRoadName", "notMajorRoad", "noBadCamera", ...Object.keys(CAMERA_BOXES)]) {
   $(id).checked = store.get(id, false) === true;
@@ -443,6 +460,7 @@ function wantedLabel(w) {
   if (w.years) parts.push(periodLabel(w.years, " – "));
   if (w.cameras) parts.push(w.cameras.map(c => CAMERAS[c]).join(" and "));
   else if (w.noBadCamera) parts.push("no bad camera");
+  if (w.source === "scout") parts.push("scout only");
   const text = parts.join(", ") || "official coverage";
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
@@ -464,6 +482,8 @@ const TAG_OPTIONS = {
   tagTerrain: false,
   tagYear: false,
   tagCamera: false,
+  tagSource: false,
+  tagFloor: false, // the tag "Indoor" (not "tagIndoor": that name was a removed option's, cleared below)
 };
 // "No road name" and "Dead end" used to be one option, tagFeatures: its saved choice becomes both.
 const oldFeatures = store.get("tagFeatures", null);
@@ -488,6 +508,8 @@ function tagsFor(l) {
   if ($("tagTerrain").checked && terrainTag(l)) tags.push(terrainTag(l));
   if ($("tagYear").checked && l.date) tags.push(dateTagOf(l));
   if ($("tagCamera").checked && l.camera) tags.push(CAMERAS[l.camera]);
+  if ($("tagSource").checked && l.source) tags.push("Source: " + l.source);
+  if ($("tagFloor").checked && l.indoor) tags.push("Indoor");
   return tags;
 } /* This tool's tag options in words, for the summary of "Map file" (the country and date are shared). */
 const TAG_WORDS = {
@@ -500,6 +522,8 @@ const TAG_WORDS = {
   tagLandscape: "landscape",
   tagTerrain: "terrain",
   tagCamera: "camera",
+  tagSource: "source",
+  tagFloor: "indoor",
 };
 
 /*SHARED tags.js*/
@@ -517,6 +541,7 @@ const anythingWanted = w =>
   !!w.years ||
   !!w.cameras ||
   w.noBadCamera ||
+  w.source === "scout" ||
   (!!w.settlement && w.settlement !== "any") ||
   (!!w.landscape && w.landscape !== "any") ||
   (!!w.terrain && w.terrain !== "any");
@@ -558,6 +583,7 @@ const MORE_TOOL = {
             older,
         );
       else if ($("noBadCamera").checked) bits.push("no bad camera" + older);
+      if (sourceChosen() === "scout") bits.push("scout only");
       return bits.join(", ");
     },
     changed: () =>
@@ -568,7 +594,8 @@ const MORE_TOOL = {
       +$("monthTo").value !== 12 ||
       $("noBadCamera").checked ||
       !!cameras() ||
-      $("useOlder").checked,
+      $("useOlder").checked ||
+      sourceChosen() !== "any",
     reset: () => {
       setControl("yearFrom", String(YEAR_FIRST));
       setControl("monthFrom", "1");
@@ -578,6 +605,9 @@ const MORE_TOOL = {
       for (const id of Object.keys(CAMERA_BOXES)) setControl(id, false);
       setControl("noBadCamera", false);
       setControl("useOlder", false);
+      setRadio("source", "any");
+      store.set("source", "any");
+      updateMapName();
     },
   },
 };
@@ -602,6 +632,9 @@ const TOOL_STATS = {
   olderLookups: 0, // older photos looked up instead of bad camera
   olderUsed: 0, // locations that are an older photo used instead of bad camera
   majorRoad: 0, // left out as on a major road (see "major roads")
+  otherSource: 0, // left out as not "scout", with "Only scout" (see "panorama details")
+  sourceUnknown: 0, // left out with "Only scout", as Google did not say where the photo comes from
+  detailsFailedInRow: 0, // requests for details in a row without an answer (see withDetails)
 };
 /* The counter of random spots with nothing found nearby, in the counters under the progress bar. */
 const EMPTY_WORDS = "without official Street View nearby";
@@ -612,11 +645,107 @@ function toolTally(add) {
   if (stats.gen1) add(stats.gen1, "Gen 1");
   if (stats.majorRoad) add(stats.majorRoad, "on a major road");
   if (stats.olderUsed) add(stats.olderUsed, "older photos used instead");
+  if (stats.otherSource) add(stats.otherSource, "not scout");
+  if (stats.sourceUnknown) add(stats.sourceUnknown, "source not known");
 }
 /* This tool's settings for a search, besides the shared ones (see searchSettingsNow). */
 const toolSearchSettings = () => ({ useOlder: useOlder() });
-/* Google's sources for a lookup: always official outdoor coverage here. */
-const lookupSources = () => LOOKUP_SOURCES;
+/* Google's sources for a lookup: official outdoor coverage; with "Only scout", indoor too. */
+const lookupSources = want => (want.source === "scout" ? LOOKUP_SOURCES_SCOUT : LOOKUP_SOURCES);
+/* ---------- panorama details ----------
+   The source filter and the tags "Source" and "Indoor" (agreed with the owner, December 2026). Google's
+   script does not say where a photo comes from, so one more request per panorama asks the address its own
+   map script asks for a panorama's details (undocumented, needs no key; copied from Hidden coverage, see
+   src/hidden-coverage/app.js, whose readPano has more of the answer's fields). Only made when "Only scout"
+   or one of the two tags is on, and only for a panorama that passed the checks before it.
+   - The source is Google's own word. In a sample of 3,453 panoramas at random spots in seven countries
+     (December 2026), 98% said "launch" (car coverage) and 2% "scout": all of those from 2010 to 2019, on
+     trails, ski slopes and the like. Most of Google Arts & Culture's panoramas say "scout" too; a few say
+     "cultural_institute". Google explains none of these words.
+   - Indoor: Google gives some panoramas a floor of a building. One with a floor that has a name ("1",
+     "Ground") in a building with at least two other floors counts as indoor. Looked at by eye (63 such
+     panoramas of Arts & Culture's): 7 of 8 were inside, the rest in a yard or garden of the building; about
+     a third of the indoor ones had no such floor and are missed. None of 366 panoramas at random spots had
+     one. So the tag is a hint, and there is no tag "Outdoor".
+   The request carries no cookies and no "Referer"; Google learns the panorama id and the site's address. */
+const DETAILS_ADDRESS =
+  "https://maps.googleapis.com/$rpc/google.internal.maps.mapsjs.v1.MapsJsInternalService/GetMetadata";
+const SOURCE_WORD = /^[a-z_]{1,30}$/;
+/* Whether a search needs the details now: for the filter, or for a tag that is ticked. */
+const detailsNeeded = want => want.source === "scout" || $("tagSource").checked || $("tagFloor").checked;
+/* A value deep inside Google's nested lists, or undefined: at(msg, 6, 5, 2) is msg[6][5][2]. */
+const at = (value, ...path) => path.reduce((v, i) => (Array.isArray(v) ? v[i] : undefined), value);
+/* What is used of a panorama's details, from Google's answer: { source, indoor }, or null when the answer
+   is not about this panorama. Every value is checked. */
+function readDetails(data, panoId) {
+  const msg = at(data, 1, 0);
+  if (at(msg, 1, 1) !== panoId) return null;
+  const word = at(msg, 6, 5, 2),
+    source = typeof word === "string" ? word.toLowerCase() : "",
+    floorName = at(msg, 5, 0, 1, 3, 2, 0),
+    otherFloors = at(msg, 5, 0, 7);
+  return {
+    source: SOURCE_WORD.test(source) ? source : "",
+    indoor:
+      typeof floorName === "string" &&
+      floorName !== "" &&
+      Array.isArray(otherFloors) &&
+      otherFloors.length >= 2,
+  };
+}
+/* Asks Google for a panorama's details: { source, indoor }, or null when Google did not answer (asked
+   twice). An answer is kept for the visit, as sparse coverage gives the same panorama again and again. */
+const detailsKept = new Map(),
+  DETAILS_KEPT_MOST = 20000;
+async function panoDetails(panoId) {
+  if (detailsKept.has(panoId)) return detailsKept.get(panoId);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt) await sleep(1000);
+    try {
+      const response = await fetch(DETAILS_ADDRESS, {
+        method: "POST",
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
+        headers: { "Content-Type": "application/json+protobuf" },
+        signal: AbortSignal.timeout(15000), // never wait forever
+        body: JSON.stringify([
+          ["apiv3", null, null, null, "US", null, null, null, null, null, [[0]]],
+          ["en", "US"],
+          [[[2, panoId]]],
+          [[1, 2, 3, 4, 8, 6]],
+        ]),
+      });
+      if (!response.ok) continue;
+      const details = readDetails(await response.json(), panoId);
+      if (!details) continue;
+      if (detailsKept.size >= DETAILS_KEPT_MOST) detailsKept.clear();
+      detailsKept.set(panoId, details);
+      return details;
+    } catch {
+      // no answer, or not the expected form: asked once more, then given up for this panorama
+    }
+  }
+  return null;
+}
+/* The details of a panorama that matched, where the search needs them. Resolves to the panorama with its
+   `source` and `indoor`, or to the name of the counter for why it is left out ("otherSource",
+   "sourceUnknown"). A request that fails is never read as "not scout": with "Only scout" the panorama is
+   left out as not known, and after ERROR_LIMIT in a row the search stops, as the address may be gone.
+   For the tags alone, the location is kept without them. */
+async function withDetails(r, code, want) {
+  // (no request for a panorama that the checks after this one leave out anyway)
+  if (!detailsNeeded(want) || !cameraWanted(r, code, want) || countryAt(r.lat, r.lng) !== code) return r;
+  const details = await panoDetails(r.panoId);
+  if (!details) {
+    if (++stats.detailsFailedInRow >= ERROR_LIMIT && want.source === "scout")
+      fatal =
+        'Google stopped saying where its photos come from, so "Only scout" cannot be checked. Try again later, or search with "Any" source.';
+    return want.source === "scout" ? "sourceUnknown" : r;
+  }
+  stats.detailsFailedInRow = 0;
+  if (want.source === "scout" && details.source !== "scout") return "otherSource";
+  return { ...r, ...details };
+}
 /* One panorama by its id, with its arrows; used for older photos at a spot. @returns {Promise<PanoAnswer>} */
 async function lookupPano(panoId, key) {
   const sv = await loadGoogleScript(key);
@@ -715,7 +844,10 @@ async function panoramaWanted(r, code, key, want) {
   )
     return null;
   if (want.notMajorRoad && onMajorRoad(code, r.links)) return "majorRoad";
-  return { pano: r, facts, fromOlder };
+  // where the photo comes from and whether it is indoors, when asked (see "panorama details")
+  const detailed = await withDetails(r, code, want);
+  if (typeof detailed === "string") return detailed;
+  return { pano: detailed, facts, fromOlder };
 }
 /* The checks after the one that the panorama lies in the country: never Gen 1, and the camera asked for.
    Counts why a panorama was left out. */
@@ -739,6 +871,8 @@ const locationFields = (r, code, facts) => ({
   noArrows: r.links.length === 0,
   majorRoad: onMajorRoad(code, r.links),
   camera: cameraOf(r, code),
+  // (only when the details were asked for, see withDetails)
+  ...(typeof r.source === "string" ? { source: r.source, indoor: r.indoor === true } : {}),
 });
 /* What a location has, in words, for its popup on the map. */
 const locationFacts = l =>
@@ -748,6 +882,8 @@ const locationFacts = l =>
     l.intersection && "Intersection",
     l.noArrows && "No arrows",
     l.majorRoad && "Major road",
+    l.source && "Source: " + l.source,
+    l.indoor && "Indoor",
   ].filter(Boolean);
 /* Where the camera faces with "Along the road" (see locationView). */
 const roadHeading = (r, facts) => cameraHeading(r.links, facts);
@@ -784,6 +920,7 @@ const toolSettings = () => ({
   ...Object.fromEntries(Object.keys(CAMERA_BOXES).map(id => [id, $(id).checked])),
   noBadCamera: $("noBadCamera").checked,
   useOlder: $("useOlder").checked,
+  source: sourceChosen(),
 });
 /* This tool's filter settings read back from outside, checked (see cleanSettings). */
 const cleanToolSettings = r => ({
@@ -794,6 +931,8 @@ const cleanToolSettings = r => ({
   ...Object.fromEntries(Object.keys(CAMERA_BOXES).map(id => [id, r[id] === true])),
   noBadCamera: r.noBadCamera === true,
   useOlder: r.useOlder === true,
+  // (settings from before the source filter have none: any)
+  source: SOURCES.includes(r.source) ? r.source : "any",
 });
 /* Puts this tool's filter settings into the form and saves them (see applySettings). */
 function applyToolSettings(s) {
@@ -803,6 +942,8 @@ function applyToolSettings(s) {
     $(id).checked = s[id];
     store.set(id, s[id]);
   }
+  setRadio("source", s.source);
+  store.set("source", s.source);
   updateOlder();
 }
 /* A distribution read back from outside that is not one of your own: one of Vali's maps, or a continent's
@@ -831,6 +972,7 @@ const wantedOf = s => ({
         .map(([, cam]) => cam)
     : null,
   noBadCamera: s.noBadCamera && !Object.keys(CAMERA_BOXES).some(id => s[id]),
+  source: s.source,
 });
 /* More about settings in words, for the history, after what each location must have. */
 const toolDetails = s =>
@@ -845,6 +987,8 @@ const cleanLocationFields = l => ({
   intersection: l.intersection === true,
   noArrows: l.noArrows === true,
   camera: typeof l.camera === "string" && Object.hasOwn(CAMERAS, l.camera) ? l.camera : "",
+  ...(typeof l.source === "string" && SOURCE_WORD.test(l.source) ? { source: l.source } : {}),
+  ...(l.indoor === true ? { indoor: true } : {}),
 });
 
 /*SHARED history.js*/
