@@ -528,43 +528,65 @@ function unzip(buf) {
     "map-making.app's plain list comes back as a list: " + JSON.stringify(out.data),
   );
 
-  // Step 5 with places the Map Generation Tool cannot search
-  await upload(
-    "mixed.json",
-    JSON.stringify([
-      { lat: 52.52, lng: 13.4, countryCode: "DE" },
-      { lat: 10.5, lng: -66.9, countryCode: "VE" }, // Venezuela: no official coverage
-      { lat: 10.5, lng: -66.9, countryCode: "VE" },
-      { lat: 30, lng: -40, countryCode: null }, // at sea
-    ]),
-  );
-  await settled(() => /^4 locations in 2 countries/.test(document.getElementById("fileInfo").textContent));
-  const [m2] = await Promise.all([
-    p.waitForEvent("download", { timeout: 10000 }).catch(async e => {
-      // Say what the page showed, so a failure on GitHub explains itself.
-      const shown = await p.evaluate(() =>
-        ["fileInfo", "fileError", "mapgenStatus"].map(
-          id => id + ": " + document.getElementById(id).textContent,
-        ),
-      );
-      throw new Error("no download: " + shown.join(" | ") + " (" + e.message.split("\n")[0] + ")");
-    }),
-    p.click("#downloadMapgen"),
-  ]);
-  const s2 = JSON.parse(fs.readFileSync(await m2.path(), "utf8")).settings;
-  ok(
-    JSON.stringify(s2.own.values) === JSON.stringify({ DE: 100 }) &&
-      s2.target === 1 &&
-      s2.own.name === "mixed",
-    "only countries it can search go in, named after the file when the map has no name: " +
-      JSON.stringify(s2),
-  );
-  ok(
-    /Left out, as the Map Generation Tool cannot search there: 3 locations \(Venezuela \(2\), and those in no country\)/.test(
-      await p.textContent("#mapgenStatus"),
-    ),
-    "the places left out are named: " + (await p.textContent("#mapgenStatus")),
-  );
+  // Step 5 with places the Map Generation Tool cannot search, in a fresh browser context: Chromium may
+  // refuse yet another download from a tab that has already made many (it did on GitHub, silently),
+  // while a tab's first download is always allowed.
+  {
+    const fresh = await b.newContext({ acceptDownloads: true });
+    const q = await fresh.newPage();
+    await q.route("**/*", r =>
+      isSite(r.request().url()) ? serveSite(r) : r.fulfill({ status: 204, body: "" }),
+    );
+    await q.goto(DISTRIBUTION);
+    await q.setInputFiles("#file", {
+      name: "mixed.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(
+        JSON.stringify([
+          { lat: 52.52, lng: 13.4, countryCode: "DE" },
+          { lat: 10.5, lng: -66.9, countryCode: "VE" }, // Venezuela: no official coverage
+          { lat: 10.5, lng: -66.9, countryCode: "VE" },
+          { lat: 30, lng: -40, countryCode: null }, // at sea
+        ]),
+      ),
+    });
+    await q
+      .waitForFunction(
+        () => /^4 locations in 2 countries/.test(document.getElementById("fileInfo").textContent),
+        null,
+        {
+          timeout: 10000,
+        },
+      )
+      .catch(() => ok(false, "the mixed map was read"));
+    const [m2] = await Promise.all([
+      q.waitForEvent("download", { timeout: 10000 }).catch(async e => {
+        // Say what the page showed, so a failure on GitHub explains itself.
+        const shown = await q.evaluate(() =>
+          ["fileInfo", "fileError", "mapgenStatus"].map(
+            id => id + ": " + document.getElementById(id).textContent,
+          ),
+        );
+        throw new Error("no download: " + shown.join(" | ") + " (" + e.message.split("\n")[0] + ")");
+      }),
+      q.click("#downloadMapgen"),
+    ]);
+    const s2 = JSON.parse(fs.readFileSync(await m2.path(), "utf8")).settings;
+    ok(
+      JSON.stringify(s2.own.values) === JSON.stringify({ DE: 100 }) &&
+        s2.target === 1 &&
+        s2.own.name === "mixed",
+      "only countries it can search go in, named after the file when the map has no name: " +
+        JSON.stringify(s2),
+    );
+    ok(
+      /^1 country, 1 location\. Left out, as the Map Generation Tool cannot search there: 3 locations \(Venezuela \(2\), and those in no country\)/.test(
+        await q.textContent("#mapgenStatus"),
+      ),
+      "the places left out are named: " + (await q.textContent("#mapgenStatus")),
+    );
+    await fresh.close();
+  }
 
   // A tampered saved view falls back to the default
   await p.evaluate(() => localStorage.setItem("distribution.view", JSON.stringify("<img>")));
