@@ -355,7 +355,10 @@ function unzip(buf) {
     "a share under 0.01% is left out, and the rest always add up to 100: " + JSON.stringify(pct),
   );
   // The Map Generation Tool itself reads the file as it is
-  const mg = await ctx.newPage();
+  // (in a browser context of its own: a second tab in this one makes newer Chromium refuse this tab's
+  // next download, as the visitor seems to have left it; that failed on GitHub)
+  const mgCtx = await b.newContext();
+  const mg = await mgCtx.newPage();
   await mg.route("**/*", r =>
     isSite(r.request().url()) ? serveSite(r) : r.fulfill({ status: 204, body: "" }),
   );
@@ -375,7 +378,8 @@ function unzip(buf) {
     "the Map Generation Tool reads it without a note, every country and share kept: " +
       JSON.stringify(read.error || read.notes),
   );
-  await mg.close();
+  await mgCtx.close();
+  await p.bringToFront();
   // The countries the Map Generation Tool can search, copied into this page, are that tool's
   const coverage = file =>
     /\(\s*((?:"[A-Z ]*"\s*\+?\s*)+)\)\.split\(" "\)/
@@ -535,7 +539,18 @@ function unzip(buf) {
     ]),
   );
   await settled(() => /^4 locations in 2 countries/.test(document.getElementById("fileInfo").textContent));
-  const [m2] = await Promise.all([p.waitForEvent("download"), p.click("#downloadMapgen")]);
+  const [m2] = await Promise.all([
+    p.waitForEvent("download", { timeout: 10000 }).catch(async e => {
+      // Say what the page showed, so a failure on GitHub explains itself.
+      const shown = await p.evaluate(() =>
+        ["fileInfo", "fileError", "mapgenStatus"].map(
+          id => id + ": " + document.getElementById(id).textContent,
+        ),
+      );
+      throw new Error("no download: " + shown.join(" | ") + " (" + e.message.split("\n")[0] + ")");
+    }),
+    p.click("#downloadMapgen"),
+  ]);
   const s2 = JSON.parse(fs.readFileSync(await m2.path(), "utf8")).settings;
   ok(
     JSON.stringify(s2.own.values) === JSON.stringify({ DE: 100 }) &&
