@@ -141,10 +141,23 @@ const { UNOFFICIAL } = require("./site.js");
   ok(/in a city/i.test(r.name), "the map name says so: " + r.name);
   ok((await p.textContent("#sumSettlement")) === "In a city", "the section's summary says so");
 
-  // In a town or village: Berlin and Bernau; the tag tells them apart
+  // In a town or village: Berlin and Bernau; the tag tells them apart. Google answers Berlin once, Bernau
+  // once and then nothing, and the search asks for two, so both are always in it. (It used to go on
+  // cycling through Berlin and Bernau: with the search asking for several spots at once, the Berlin
+  // answers now and then filled every place before Bernau's was checked, and the test failed by chance.)
   await p.check("input[name=settlement][value=town]");
   await p.check("#tagSettlement");
-  await search(p, { country: "Germany", target: 4 });
+  await p.evaluate(() => {
+    const left = [
+      { id: "TOWN0", lat: 52.52, lng: 13.405 }, // Berlin: a city
+      { id: "TOWN1", lat: 52.68, lng: 13.59 }, // Bernau bei Berlin: a town
+    ];
+    window.__sv = () => {
+      const spot = left.shift();
+      return spot ? { ...spot, links: [{ heading: 0, description: "" }] } : null;
+    };
+  });
+  await search(p, { country: "Germany", target: 2 });
   await searchEnded(p);
   const cityTags = await p.evaluate(() =>
     results
@@ -152,7 +165,7 @@ const { UNOFFICIAL } = require("./site.js");
       .sort()
       .join(),
   );
-  ok(/^(City,)+Town(,Town)*$/.test(cityTags), "City for Berlin, Town for Bernau: " + cityTags);
+  ok(cityTags === "City,Town", "City for Berlin, Town for Bernau: " + cityTags);
   ok(
     /In a city/.test(
       await p.evaluate(() => {
@@ -166,8 +179,27 @@ const { UNOFFICIAL } = require("./site.js");
   );
   await p.uncheck("#tagSettlement");
 
-  // In the countryside again, for the tag and the popup below
+  // In the countryside again, for the tag and the popup below (Google answering as in the first search)
   await p.check("input[name=settlement][value=country]");
+  await p.evaluate(() => {
+    let n = 0;
+    const spots = [
+      [52.52, 13.405], // Berlin
+      [52.3, 12.6], // fields near Brandenburg an der Havel
+      [52.5, 13.35], // Berlin, Tiergarten side
+      [52.95, 13.9], // Schorfheide forest
+    ];
+    window.__sv = () => {
+      const i = n++;
+      const [lat, lng] = spots[i % spots.length];
+      return {
+        id: "COUNTRY" + i,
+        lat: lat + (i >> 2) * 0.002,
+        lng,
+        links: [{ heading: 0, description: "" }],
+      };
+    };
+  });
   await search(p, { country: "Germany", target: 6 });
   await searchEnded(p);
 
