@@ -24,7 +24,7 @@ const scope = () => document.querySelector("input[name=scope]:checked")?.value |
    containing it. All for empty text. */
 function matchCountries(text) {
   const q = foldAccents(text.trim());
-  const open = COUNTRY_CHOICES.filter(c => !chosenCountries.includes(c.code));
+  const open = COUNTRY_CHOICES.filter(c => !chosenCountries.includes(c.code) && countryOffered(c.code));
   if (!q) return open;
   const byCode = [],
     starts = [],
@@ -46,7 +46,7 @@ function showCountryList() {
     const li = document.createElement("li");
     li.className = "none";
     li.setAttribute("role", "presentation");
-    li.textContent = NO_COUNTRY_MATCHES;
+    li.textContent = noCountryMatches();
     countryListEl.append(li);
   }
   countryMatches.forEach((c, i) => {
@@ -80,7 +80,7 @@ function closeCountryList() {
 }
 /* Adds a country to the chosen ones and empties the field for the next one. */
 function addCountry(code) {
-  if (COUNTRIES.includes(code) && !chosenCountries.includes(code)) chosenCountries.push(code);
+  if (countryOffered(code) && !chosenCountries.includes(code)) chosenCountries.push(code);
   countryEl.value = "";
   closeCountryList();
   whereChanged();
@@ -271,7 +271,7 @@ function areaLabel() {
   } catch {}
   const saved = store.get("countries", []);
   chosenCountries = Array.isArray(saved)
-    ? [...new Set(saved.filter(c => typeof c === "string" && COUNTRIES.includes(c)))]
+    ? [...new Set(saved.filter(c => typeof c === "string" && countryOffered(c)))]
     : [];
   const savedScope = store.get("scope", "countries");
   const radio = document.querySelector(

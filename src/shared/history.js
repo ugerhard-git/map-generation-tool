@@ -9,7 +9,7 @@
 const HISTORY_MAX = 20;
 /**
  * The settings of a search, as kept in the history. Each tool adds its filters (toolSettings): the Map
- * Generation Tool noRoadName, arrows, camGen4, camGen23, camBad, noBadCamera, useOlder and source; Unofficial
+ * Generation Tool noRoadName, arrows, camGen4, camGen23, camBad, noBadCamera, useOlder, source and allCountries; Unofficial
  * full360, minHeight, uploaderMode and uploaderNames.
  * @typedef {object} SearchSettings
  * @property {"countries"|"continent"|"world"} scope
@@ -120,7 +120,12 @@ function cleanSettings(raw) {
   return {
     scope: ["countries", "continent", "world"].includes(r.scope) ? r.scope : "countries",
     countries: Array.isArray(r.countries)
-      ? [...new Set(r.countries.filter(c => typeof c === "string" && COUNTRIES.includes(c)))]
+      ? // only countries that can be chosen with these settings (see countryOffered in each app.js)
+        [
+          ...new Set(
+            r.countries.filter(c => typeof c === "string" && countryOffered(c, r.allCountries === true)),
+          ),
+        ]
       : [],
     continent: isContinent(r.continent) ? r.continent : DEFAULT_CONTINENT,
     distribution: r.distribution === "own" && cleanOwn(r.own) ? "own" : cleanBuiltIn(r.distribution),
