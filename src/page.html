@@ -82,8 +82,28 @@
     <template id="help-countries">
       <h2>Countries or territories</h2>
       <p>
-        Only places with official Google Street View are offered. Add as many as you like; with several, the
-        locations are shared between them (see "Distribution" under "More options").
+        Only places with official Google Street View along roads are offered, unless "Show all countries" is
+        ticked. Add as many as you like; with several, the locations are shared between them (see
+        "Distribution" under "More options").
+      </p>
+    </template>
+    <template id="help-allCountries">
+      <h2>Show all countries</h2>
+      <p>
+        Normally only countries and territories with official Street View along roads are offered. Ticked,
+        every country can be chosen, also those where Google has only a few trekker or tripod panoramas, such
+        as trails, mountains or national parks, and no car coverage.
+      </p>
+      <p>
+        That is mostly useful with <b>Source: only "scout"</b> under "Photos". In such a country, most random
+        spots find nothing, so a search takes long and may give up; a larger number under "Give up on a
+        country after" helps.
+      </p>
+      <p>
+        It only changes which countries can be chosen one by one: a continent and the whole world still have
+        the countries with car coverage. Vali's maps leave these countries out, so with several countries they
+        get no locations from them; choose your own distribution for that. Unticked again, these countries are
+        removed from the choice.
       </p>
     </template>
     <template id="help-distribution">
@@ -343,6 +363,21 @@
           <section class="step" id="stepWhere">
             <h2><span class="n">1</span>Where?</h2>
             <!--SHARED where.html-->
+            <!-- With chosen countries: offer every country, not only those with official coverage along
+                 roads (app.js: "show all countries") -->
+            <div class="checkrow" id="allCountriesBox">
+              <label class="check"
+                ><input type="checkbox" id="allCountries" /><span>Show all countries</span></label
+              >
+              <button
+                type="button"
+                class="help"
+                data-help="allCountries"
+                aria-label="Help: show all countries"
+              >
+                ?
+              </button>
+            </div>
             <!-- More options: how the locations are shared between the countries (app.js: more options) -->
             <details class="more" id="moreDistribution">
               <summary>
@@ -788,6 +823,8 @@
       /* Country distributions of well-known GeoGuessr maps and the continent lists, from Vali by slashP
          (https://github.com/slashP/Vali, GPL-3.0), made by tools/vali.js from src/data/vali.json. */
       const VALI = /*VALI*/;
+      /* Every country and territory the page has borders for (from the build), for "Show all countries". */
+      const ALL_COUNTRIES = /*ALL_COUNTRIES*/;
       /* The tag each country gets with the country tag on, from the owner's list in
          src/data/country-tags.json (code: tag). */
       const COUNTRY_TAGS = /*COUNTRY_TAGS*/;

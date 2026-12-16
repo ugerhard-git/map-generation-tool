@@ -133,8 +133,16 @@ const COVERAGE = (
   "MC ME MG MK ML MN MO MP MT MX MY NA NG NL NO NP NZ OM PA PE PH PK PL PR PS PT PY QA RE RO RS RU RW SE SG SI " +
   "SK SM SN ST SZ TH TN TR TW UA UG US UY VI VN XK ZA"
 ).split(" ");
-/* The countries offered: those with official coverage. */
-const COUNTRIES = COVERAGE;
+/* Every country and territory known to the page: settings, the history and an unfinished search may name
+   any of them. Which can be chosen is countryOffered's to say. */
+const COUNTRIES = ALL_COUNTRIES;
+/* "Show all countries" (plan step 51, the owner's request, December 2026): with only "scout" panoramas
+   wanted (see "Source"), countries with a few trekker or tripod panoramas and no car coverage make sense
+   too. Off (the default), only countries with official coverage along roads (COVERAGE) can be chosen; on,
+   every country. Only for chosen countries: a continent and the whole world keep COVERAGE. all: the
+   switch, from the form, or from settings read back. */
+const countryOffered = (code, all = $("allCountries").checked) =>
+  COUNTRIES.includes(code) && (all || COVERAGE.includes(code));
 /* Countries left out of a settings file, in words. */
 const DROPPED_COUNTRY_WORDS = "not known, or without official Street View";
 /* The settings file (see "settings file"): its format name, the tool in its messages, and settings that
@@ -216,8 +224,12 @@ const TERRITORY_OF = {
    share the locations between the countries of the area. */
 const DEFAULT_MAP = "aaw"; // An Arbitrary World, chosen by the owner
 const DEFAULT_CONTINENT = "europe";
-/* Shown in the country field's list when no country matches what was typed. */
-const NO_COUNTRY_MATCHES = "No country with official Street View matches";
+/* Shown in the country field's list when no country matches what was typed: with "Show all countries"
+   ticked, any country. */
+const noCountryMatches = () =>
+  $("allCountries").checked
+    ? "No country or territory matches"
+    : "No country with official Street View matches";
 /* A continent's name ("Europe"), or "" for a code that is not one. */
 const continentName = code => (isContinent(code) ? VALI.continents[code].name : "");
 /* True for the code of one of Vali's continents. */
@@ -270,7 +282,9 @@ function builtInWeights() {
   const official = code => COVERAGE.includes(code);
   if (s === "countries") {
     if (chosenCountries.length === 1) return { [chosenCountries[0]]: 1 };
-    return Object.fromEntries(chosenCountries.filter(official).map(c => [c, mapWeights[c] || 0]));
+    return Object.fromEntries(
+      chosenCountries.filter(c => countryOffered(c)).map(c => [c, mapWeights[c] || 0]),
+    );
   }
   if (s === "continent") {
     const members = VALI.continents[$("continent").value]?.weights || {};
@@ -291,7 +305,7 @@ const OUTSIDE_VALI_CONTINENTS = { PS: "asia" };
 function ownAreaCodes() {
   const s = scope(),
     official = code => COVERAGE.includes(code);
-  if (s === "countries") return chosenCountries.filter(official);
+  if (s === "countries") return chosenCountries.filter(c => countryOffered(c));
   if (s === "continent") {
     const code = $("continent").value;
     const members = Object.keys(VALI.continents[code]?.weights || {});
@@ -317,7 +331,22 @@ function distributionLabel() {
 
 /*SHARED terrain.js*/
 
+// "Show all countries" as last chosen, before the chosen countries are read back (see countryOffered)
+$("allCountries").checked = store.get("allCountries", false) === true;
 /*SHARED where.js*/
+
+/* ---------- step 1: show all countries ----------
+   The switch under the country field (see countryOffered): shown with chosen countries only; unticked,
+   the countries without car coverage leave the choice. */
+const showAllCountriesBox = () => ($("allCountriesBox").hidden = scope() !== "countries");
+for (const r of document.querySelectorAll("input[name=scope]"))
+  r.addEventListener("change", showAllCountriesBox);
+showAllCountriesBox();
+$("allCountries").addEventListener("change", () => {
+  store.set("allCountries", $("allCountries").checked);
+  chosenCountries = chosenCountries.filter(c => countryOffered(c));
+  whereChanged();
+});
 
 /*SHARED period.js*/
 
@@ -921,6 +950,7 @@ const toolSettings = () => ({
   noBadCamera: $("noBadCamera").checked,
   useOlder: $("useOlder").checked,
   source: sourceChosen(),
+  allCountries: $("allCountries").checked,
 });
 /* This tool's filter settings read back from outside, checked (see cleanSettings). */
 const cleanToolSettings = r => ({
@@ -933,6 +963,8 @@ const cleanToolSettings = r => ({
   useOlder: r.useOlder === true,
   // (settings from before the source filter have none: any)
   source: SOURCES.includes(r.source) ? r.source : "any",
+  // (settings from before "Show all countries" have none: off)
+  allCountries: r.allCountries === true,
 });
 /* Puts this tool's filter settings into the form and saves them (see applySettings). */
 function applyToolSettings(s) {
@@ -944,6 +976,8 @@ function applyToolSettings(s) {
   }
   setRadio("source", s.source);
   store.set("source", s.source);
+  $("allCountries").checked = s.allCountries;
+  store.set("allCountries", s.allCountries);
   updateOlder();
 }
 /* A distribution read back from outside that is not one of your own: one of Vali's maps, or a continent's

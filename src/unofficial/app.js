@@ -86,6 +86,8 @@ const STORE_PREFIX = "unofficial.",
    the build (src/countries.js) as COUNTRY_FACTS. Unofficial coverage can be anywhere, so all are offered,
    Antarctica too. */
 const COUNTRIES = Object.keys(COUNTRY_FACTS).sort();
+/* Whether a country can be chosen (the Map Generation Tool offers fewer, see its countryOffered): all. */
+const countryOffered = code => COUNTRIES.includes(code);
 /* Countries left out of a settings file, in words. */
 const DROPPED_COUNTRY_WORDS = "not known";
 /* The settings file (see "settings file"): its format name and the tool in its messages. Files from before
@@ -151,7 +153,7 @@ const BUILT_IN = {
   equal: "Equal shares",
 };
 /* Shown in the country field's list when no country matches what was typed. */
-const NO_COUNTRY_MATCHES = "No country or territory matches";
+const noCountryMatches = () => "No country or territory matches";
 /* The continents: the UN regions that country-coder gives each place (src/countries.js). */
 const CONTINENTS = {
   africa: "Africa",

@@ -374,11 +374,6 @@ for (const [code, c] of Object.entries(
     throw new Error(`${where}: needs examples of major roads and of others`);
   majorRoads[code] = { major: c.major, roads: c.roads, partly: c.partly === true };
 }
-buildPage(__dirname, "", {
-  VALI: asScript({ source: vali.source, maps: vali.maps, continents: vali.continents }),
-  COUNTRY_TAGS: asScript(tagsByCode),
-  MAJOR_ROADS: asScript(majorRoads),
-});
 
 // Unofficial, at unofficial/: every country and territory, with its land area, population, continent and
 // parent country, worked out from country-coder, the land map and Natural Earth's populations (made by
@@ -395,6 +390,14 @@ const facts = require("./countries.js").countryFacts(
   require("@rapideditor/country-coder"),
   population,
 );
+// The Map Generation Tool, at the top: Vali's maps, the country tags, the major roads, and the codes of
+// every country and territory (the same as Unofficial's), for "Show all countries".
+buildPage(__dirname, "", {
+  VALI: asScript({ source: vali.source, maps: vali.maps, continents: vali.continents }),
+  COUNTRY_TAGS: asScript(tagsByCode),
+  MAJOR_ROADS: asScript(majorRoads),
+  ALL_COUNTRIES: asScript(Object.keys(facts).sort()),
+});
 buildPage(path.join(__dirname, "unofficial"), "unofficial", {
   COUNTRY_FACTS: asScript(facts),
   COUNTRY_TAGS: asScript(tagsByCode),
