@@ -30,8 +30,8 @@ const { openPage, search, searchEnded } = require("./helpers.js");
       .join(),
   );
   ok(
-    told === "gen4,badcam,gen23,gen23,gen1,unknown,unknown",
-    "the cameras are told apart by image size (real sizes, October 2026): " + told,
+    told === "gen4,badcam,badcam,gen23,gen1,unknown,unknown",
+    "the cameras are told apart by image size (real sizes, October 2026), in India too: " + told,
   );
 
   // Google answers in turn: Gen 4, Gen 2/3 (2015), bad camera (2023), Gen 1 (2008), no size (2023).
@@ -137,15 +137,13 @@ const { openPage, search, searchEnded } = require("./helpers.js");
     (await p.getAttribute("#mapName", "placeholder")) === "Malta: Gen 4 and Bad camera",
     "named in the map name",
   );
-  // In Nigeria, the same photos count as Gen 2/3, not bad camera
+  // In Nigeria too, they are bad camera (until December 2026 they counted as Gen 2/3 there, so "Bad camera"
+  // found none: the owner's report)
   await p.uncheck("#camGen4");
   await p.fill("#giveUpAfter", "60");
   await search(p, { country: "Nigeria", target: 2 });
   await searchEnded(p);
-  ok(
-    (await p.evaluate(() => results.length)) === 0,
-    "in Nigeria, 6656-high photos from 2023 are not bad camera",
-  );
+  ok((await kinds()) === "BAD", "in Nigeria, 6656-high photos from 2023 are bad camera: " + (await kinds()));
 
   // Kept in the history and the settings
   ok(
