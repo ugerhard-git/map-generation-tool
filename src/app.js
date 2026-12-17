@@ -189,8 +189,10 @@ const VIEW_WORDS = {
 };
 /* The bad camera ("badcam"): low-quality photos, 6656 pixels high. Older cameras made images of that
    height too, so as in Vali (github.com/slashP/Vali), only photos from BAD_CAMERA_FROM on count as bad
-   camera, and only outside BAD_CAMERA_KEPT, where it is much of the coverage (Vali's India, Nepal and
-   Nigeria, plus Lebanon and São Tomé and Príncipe, chosen by the owner). Current photos are 8192 high. */
+   camera, in every country. "No bad camera" keeps it in BAD_CAMERA_KEPT, where it is much of the coverage
+   (Vali's India, Nepal and Nigeria, plus Lebanon and São Tomé and Príncipe, chosen by the owner); until
+   December 2026 bad camera there counted as Gen 2/3 altogether, so "Bad camera" under "Camera" and its tag
+   could not find it (the owner's report: Nigeria, Lebanon, Nepal). Current photos are 8192 high. */
 const BAD_CAMERA_HEIGHT = 6656,
   BAD_CAMERA_FROM = 2020;
 const BAD_CAMERA_KEPT = ["IN", "NP", "NG", "LB", "ST"];
@@ -795,33 +797,29 @@ async function lookupPano(panoId, key) {
     links: d.links,
   });
 }
-/* Whether a panorama in a country is bad camera: 6656 pixels high, photos from BAD_CAMERA_FROM on, and not
-   in a country where bad camera is kept. Without a known height or year, it is not counted as bad camera. */
-function isBadCamera(r, code) {
+/* Whether a panorama is bad camera: 6656 pixels high and a photo from BAD_CAMERA_FROM on. Without a known
+   height or year, it is not counted as bad camera. */
+function isBadCamera(r) {
   const year = parseInt(r.date, 10);
-  return (
-    r.height === BAD_CAMERA_HEIGHT &&
-    Number.isFinite(year) &&
-    year >= BAD_CAMERA_FROM &&
-    !BAD_CAMERA_KEPT.includes(code)
-  );
+  return r.height === BAD_CAMERA_HEIGHT && Number.isFinite(year) && year >= BAD_CAMERA_FROM;
 }
-/* A panorama's camera in a country: "gen4", "gen23", "badcam", "gen1", or "" when it is not known (no
-   size given, or a size none of these cameras makes). */
-function cameraOf(r, code) {
+/* A panorama's camera: "gen4", "gen23", "badcam", "gen1", or "" when it is not known (no size given, or a
+   size none of these cameras makes). The same in every country. */
+function cameraOf(r) {
   if (!r.height) return "";
   if (r.height === GEN4_HEIGHT) return "gen4";
-  if (r.height === BAD_CAMERA_HEIGHT) return isBadCamera(r, code) ? "badcam" : "gen23";
+  if (r.height === BAD_CAMERA_HEIGHT) return isBadCamera(r) ? "badcam" : "gen23";
   if (r.height <= GEN1_MAX_HEIGHT) return "gen1";
   return "";
 }
-/* Whether a panorama has the camera asked for: never Gen 1; one of the chosen cameras when some are
-   chosen (an unknown camera then does not count); not bad camera with "No bad camera". */
+/* Whether a panorama in a country has the camera asked for: never Gen 1; one of the chosen cameras when
+   some are chosen (an unknown camera then does not count); not bad camera with "No bad camera", except in
+   the countries where that keeps it (BAD_CAMERA_KEPT). */
 function cameraWanted(r, code, want) {
-  const cam = cameraOf(r, code);
+  const cam = cameraOf(r);
   if (cam === "gen1") return false;
   if (want.cameras) return want.cameras.includes(cam);
-  return !(want.noBadCamera && cam === "badcam");
+  return !(want.noBadCamera && cam === "badcam" && !BAD_CAMERA_KEPT.includes(code));
 }
 /* An older photo at the same spot with the camera asked for, for a panorama without it: the newest of
    up to OLDER_TRIES other photos that Google confirms as official, with a wanted camera and, if a period
@@ -849,7 +847,7 @@ async function panoramaWanted(r, code, key, want) {
   if (
     searchSettings.useOlder &&
     isOfficial(r.copyright) &&
-    cameraOf(r, code) !== "gen1" &&
+    cameraOf(r) !== "gen1" &&
     !cameraWanted(r, code, want)
   ) {
     const older = await olderPhoto(r, code, key, want);
@@ -881,12 +879,12 @@ async function panoramaWanted(r, code, key, want) {
 /* The checks after the one that the panorama lies in the country: never Gen 1, and the camera asked for.
    Counts why a panorama was left out. */
 function laterChecks(r, code, want) {
-  if (cameraOf(r, code) === "gen1") {
+  if (cameraOf(r) === "gen1") {
     stats.gen1++;
     return false;
   }
   if (!cameraWanted(r, code, want)) {
-    if (cameraOf(r, code) === "badcam" && !want.cameras) stats.badCamera++;
+    if (cameraOf(r) === "badcam" && !want.cameras) stats.badCamera++;
     else stats.otherCamera++;
     return false;
   }
@@ -899,7 +897,7 @@ const locationFields = (r, code, facts) => ({
   intersection: facts.intersection,
   noArrows: r.links.length === 0,
   majorRoad: onMajorRoad(code, r.links),
-  camera: cameraOf(r, code),
+  camera: cameraOf(r),
   // (only when the details were asked for, see withDetails)
   ...(typeof r.source === "string" ? { source: r.source, indoor: r.indoor === true } : {}),
 });

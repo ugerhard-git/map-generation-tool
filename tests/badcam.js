@@ -1,6 +1,7 @@
 // "No bad camera": panoramas 6656 pixels high with photos from 2020 on are left out, except in India,
 // Nepal, Nigeria, Lebanon, and São Tomé and Príncipe; older 6656-high photos, current 8192-high ones and
-// panoramas without a known size are kept. Also: off by default, the counter, the map name, the history
+// panoramas without a known size are kept. Bad camera is bad camera in every country, so "Bad camera" under
+// "Camera" finds it in those countries too. Also: off by default, the counter, the map name, the history
 // and Lebanon in the country list.
 const { chromium } = require("./pw.js");
 const { openPage, search, searchEnded } = require("./helpers.js");
@@ -60,25 +61,57 @@ const { openPage, search, searchEnded } = require("./helpers.js");
     "and describes it",
   );
 
-  // The countries where bad camera is kept
+  // Bad camera is bad camera in every country (the owner's report, December 2026: in Nigeria, Lebanon and
+  // Nepal "Bad camera" found none); "No bad camera" keeps it in India, Nepal, Nigeria, Lebanon, São Tomé
+  // and Príncipe
   const kept = await p.evaluate(() =>
     ["IN", "NP", "NG", "LB", "ST", "MT", "DE"]
-      .map(c => `${c}:${isBadCamera({ height: 6656, date: "2023-11" }, c)}`)
+      .map(c => {
+        const r = { height: 6656, date: "2023-11" };
+        return `${c}:${cameraOf(r)}:${cameraWanted(r, c, { noBadCamera: true }) ? "kept" : "left out"}`;
+      })
       .join(" "),
   );
   ok(
-    kept === "IN:false NP:false NG:false LB:false ST:false MT:true DE:true",
-    "bad camera counts as such everywhere but India, Nepal, Nigeria, Lebanon, São Tomé and Príncipe: " + kept,
+    kept ===
+      "IN:badcam:kept NP:badcam:kept NG:badcam:kept LB:badcam:kept ST:badcam:kept MT:badcam:left out DE:badcam:left out",
+    "bad camera everywhere; kept by No bad camera only in India, Nepal, Nigeria, Lebanon, São Tomé and Príncipe: " +
+      kept,
   );
   ok(
-    (await p.evaluate(() => isBadCamera({ height: 6656, date: "2019-12" }, "MT"))) === false &&
-      (await p.evaluate(() => isBadCamera({ height: 6656, date: "2020-01" }, "MT"))) === true &&
-      (await p.evaluate(() => isBadCamera({ height: 6656, date: "" }, "MT"))) === false,
+    (await p.evaluate(() => isBadCamera({ height: 6656, date: "2019-12" }))) === false &&
+      (await p.evaluate(() => isBadCamera({ height: 6656, date: "2020-01" }))) === true &&
+      (await p.evaluate(() => isBadCamera({ height: 6656, date: "" }))) === false,
     "the year rule: from 2020 on; without a date it does not count",
   );
   await search(p, { country: "Nigeria", target: 8 });
   await searchEnded(p);
   ok((await kindsFound()).includes("BADCAM"), "in Nigeria, bad camera is kept even with the option on");
+
+  // "Bad camera" under "Camera" finds it there too, and the tag says so (the owner's report: Nigeria,
+  // Lebanon, Nepal, São Tomé and Príncipe)
+  await p.uncheck("#noBadCamera");
+  await p.check("#camBad");
+  for (const country of ["Nigeria", "Lebanon", "Nepal", "São Tomé and Príncipe"]) {
+    await search(p, { country, target: 3 });
+    await searchEnded(p);
+    const found = await p.evaluate(() => results.map(l => `${l.panoId.split("_")[0]}:${l.camera}`).join());
+    ok(
+      found === "BADCAM:badcam,BADCAM:badcam,BADCAM:badcam",
+      `"Bad camera" finds it in ${country}: ` + found,
+    );
+  }
+  ok(
+    (await p.evaluate(() => {
+      $("tagCamera").checked = true;
+      const has = tagsFor(results[0]).includes("Bad camera");
+      $("tagCamera").checked = false;
+      return has;
+    })) === true,
+    'and the camera tag says "Bad camera"',
+  );
+  await p.uncheck("#camBad");
+  await p.check("#noBadCamera");
 
   // Lebanon is offered now
   await search(p, { country: "Lebanon", target: 4 });
