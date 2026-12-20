@@ -427,7 +427,7 @@ buildPage(
 
 // Challenge Helper, at challenge-helper/: selects locations of a map file for a GeoGuessr challenge. It
 // has the map, to show the selection, but no search, no Google and no host to fetch from: only each
-// place's name and continent, the same data as Distribution's. No other tool links to it for now (the
+// place's name and continent and the country tags, the same data as Distribution's. No other tool links to it for now (the
 // owner's choice, December 2026).
 buildPage(
   path.join(__dirname, "challenge-helper"),
@@ -436,6 +436,7 @@ buildPage(
     PLACES: asScript(
       require("./countries.js").distributionFacts(require("@rapideditor/country-coder"), tagNames),
     ),
+    COUNTRY_TAGS: asScript(tagsByCode),
   },
   { search: false },
 );
