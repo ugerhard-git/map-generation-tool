@@ -65,9 +65,13 @@ ok(
 
 // The files of the pages of this repository that can use shared files (Distribution uses only the shared
 // styles).
-const pageFiles = ["src", "src/unofficial", "src/distribution", "src/hidden-coverage"].flatMap(dir =>
-  ["app.js", "style.css", "page.html"].map(f => path.join(__dirname, "..", dir, f)),
-);
+const pageFiles = [
+  "src",
+  "src/unofficial",
+  "src/distribution",
+  "src/hidden-coverage",
+  "src/challenge-helper",
+].flatMap(dir => ["app.js", "style.css", "page.html"].map(f => path.join(__dirname, "..", dir, f)));
 const MARKER = /^\s*(?:\/\*SHARED ([a-z0-9-]+\.(?:js|css))\*\/|<!--SHARED ([a-z0-9-]+\.html)-->)$/gm;
 const used = new Set(
   pageFiles.flatMap(p => [...fs.readFileSync(p, "utf8").matchAll(MARKER)].map(m => m[1] || m[2])),
@@ -80,6 +84,7 @@ for (const [dir, built] of [
   ["src/unofficial", "dist/unofficial/index.nokey.html"],
   ["src/distribution", "dist/distribution/index.nokey.html"],
   ["src/hidden-coverage", "dist/hidden-coverage/index.nokey.html"],
+  ["src/challenge-helper", "dist/challenge-helper/index.nokey.html"],
 ]) {
   const page = path.join(__dirname, "..", built);
   const html = fs.existsSync(page) ? fs.readFileSync(page, "utf8") : "";

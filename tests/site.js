@@ -12,6 +12,8 @@ const UNOFFICIAL = SITE + "unofficial/index.nokey.html";
 const DISTRIBUTION = SITE + "distribution/index.nokey.html";
 // The fourth tool, Hidden coverage, at hidden-coverage/ (src/hidden-coverage/).
 const HIDDEN_COVERAGE = SITE + "hidden-coverage/index.nokey.html";
+// The fifth tool, Challenge Helper, at challenge-helper/ (src/challenge-helper/).
+const CHALLENGE_HELPER = SITE + "challenge-helper/index.nokey.html";
 // SITE_BUILD=split runs the tests against the split build (dist/split/: scripts and styles in files of
 // their own, see src/build.js) instead of the one-file pages.
 const SPLIT = process.env.SITE_BUILD === "split";
@@ -33,6 +35,7 @@ module.exports = {
   UNOFFICIAL,
   DISTRIBUTION,
   HIDDEN_COVERAGE,
+  CHALLENGE_HELPER,
   isSite,
   serveSite,
   SPLIT,

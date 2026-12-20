@@ -10,7 +10,7 @@ const { assemble, SHARED_DIR } = createRequire(import.meta.url)("./src/assemble.
 
 // Names the page itself defines: the build adds Leaflet (L), the Vali data and the major roads (VALI,
 // MAJOR_ROADS, Map Generation Tool), the
-// country facts (COUNTRY_FACTS, Unofficial), every country (ALL_COUNTRIES, Map Generation Tool), the places (PLACES, Distribution), the country tags
+// country facts (COUNTRY_FACTS, Unofficial), every country (ALL_COUNTRIES, Map Generation Tool), the places (PLACES, Distribution and Challenge Helper), the country tags
 // (COUNTRY_TAGS), the land map (LAND), where the settlement map is (SETTLEMENTS), where the landscape and terrain maps are (LANDSCAPE, TERRAIN) and the framing check (FRAMED) before app.js, and Google's script
 // adds `google` when it loads.
 const pageGlobals = {
@@ -67,8 +67,15 @@ const withSharedCode = {
   supportsAutofix: false,
 };
 
-// The pages' app code: the Map Generation Tool's, Unofficial's, Distribution's and Hidden coverage's.
-const APPS = ["src/app.js", "src/unofficial/app.js", "src/distribution/app.js", "src/hidden-coverage/app.js"];
+// The pages' app code: the Map Generation Tool's, Unofficial's, Distribution's, Hidden coverage's and
+// Challenge Helper's.
+const APPS = [
+  "src/app.js",
+  "src/unofficial/app.js",
+  "src/distribution/app.js",
+  "src/hidden-coverage/app.js",
+  "src/challenge-helper/app.js",
+];
 
 // The tests run some code inside the pages (page.evaluate), where it uses app.js's top-level names.
 // Read those names from both pages' app code with the shared code, so this list never goes out of date.
