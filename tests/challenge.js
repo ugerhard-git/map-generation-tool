@@ -532,6 +532,145 @@ const hasTag = (item, tag) => tagsOf(item).some(t => typeof t === "string" && t.
     "the number of locations is kept between 1 and 1,000",
   );
 
+  // Expert: the numbers of the three rules, closed until asked for
+  const expert = () =>
+    p.evaluate(() => ({
+      open: document.getElementById("expert").open,
+      summary: document.getElementById("sumExpert").textContent,
+      changed: document.getElementById("expert").classList.contains("changed"),
+      fields: ["minContinents", "maxPerCountry", "restMaps"].map(id => document.getElementById(id).value),
+      hint: document.getElementById("rulesHint").textContent,
+    }));
+  /* Types a number into a field under "Expert". */
+  const setRule = async (id, value) => {
+    await p.fill("#" + id, value);
+    await p.dispatchEvent("#" + id, "change");
+  };
+  {
+    const e = await expert();
+    ok(
+      !e.open &&
+        e.summary === "3 continents, 2 per country, rest for 2 maps" &&
+        !e.changed &&
+        e.fields.join() === "3,2,2" &&
+        (await p.isHidden("#rulesReset")),
+      "Expert is closed at first and shows the rules as they were: " + e.summary,
+    );
+    ok(
+      e.hint ===
+        'Chosen at random, from at least 3 continents, with no country more than 2 times. Locations tagged "used" are left out. When you make several challenge maps in a row, the countries of the last 2 challenge maps you downloaded are avoided where possible.',
+      "the hint of step 2 names the rules",
+    );
+  }
+  // The draws with other rules
+  const ruled = await p.evaluate(() => {
+    const pool = poolOf("10s");
+    const most = list => Math.max(...Object.values(perCountry(list)));
+    const strict = { minContinents: 5, maxPerCountry: 1, restMaps: 2 };
+    const loose = { minContinents: 1, maxPerCountry: 1000, restMaps: 2 };
+    const three = { minContinents: 3, maxPerCountry: 3, restMaps: 2 };
+    const threes = Array.from({ length: 300 }, () => drawSelection(pool, 10, Math.random, new Set(), three));
+    const of = code => pool.filter(l => l.place.code === code);
+    return {
+      strict: Array.from({ length: 300 }, () =>
+        drawSelection(pool, 10, Math.random, new Set(), strict),
+      ).every(d => d.length === 10 && most(d) === 1 && continentsOf(d).size >= 5),
+      loose: drawSelection(pool, 1000, Math.random, new Set(), loose).length === pool.length,
+      three: threes.every(d => d.length === 10 && most(d) <= 3) && threes.some(d => most(d) === 3),
+      // a replacement keeps to them too: no second location of a country, a fifth continent first
+      replaced: Array.from({ length: 200 }, () =>
+        replacement(
+          pool,
+          [of("DE")[0], of("JP")[0], of("ZA")[0], of("MX")[0]],
+          Math.random,
+          new Set(),
+          strict,
+        ),
+      ).every(
+        l =>
+          !["DE", "JP", "ZA", "MX"].includes(l.place.code) &&
+          ["southamerica", "oceania"].includes(l.place.continent),
+      ),
+    };
+  });
+  ok(ruled.strict, "300 draws with five continents and each country once: the rules as set hold");
+  ok(ruled.three, "with a country at most 3 times, draws have up to three locations of a country");
+  ok(ruled.loose, "with one continent and a country up to 1,000 times, every free location can be selected");
+  ok(ruled.replaced, "a replacement keeps to the rules as set");
+
+  // On the page
+  await p.click("#expert summary");
+  await setRule("minContinents", "4");
+  await setRule("maxPerCountry", "1");
+  await setRule("restMaps", "1");
+  {
+    const e = await expert();
+    ok(
+      e.open &&
+        e.summary === "4 continents, 1 per country, rest for 1 map" &&
+        e.changed &&
+        (await p.isVisible("#rulesReset")) &&
+        e.hint ===
+          'Chosen at random, from at least 4 continents, with no country more than once. Locations tagged "used" are left out. When you make several challenge maps in a row, the countries of the last challenge map you downloaded are avoided where possible.',
+      "changed rules show in the summary, marked as changed, and in the hint: " + e.summary,
+    );
+  }
+  for (let i = 0; i < 5; i++) {
+    await p.click("#select");
+    const list = await selection();
+    if (i === 4 || new Set(list.map(l => l.code)).size !== 10 || new Set(list.map(l => l.continent)).size < 4)
+      ok(
+        list.length === 10 &&
+          new Set(list.map(l => l.code)).size === 10 &&
+          new Set(list.map(l => l.continent)).size >= 4,
+        "selections on the page follow the rules as set: ten countries, four continents or more",
+      );
+    if (i === 4) break;
+  }
+  await p.reload();
+  ok(
+    (await expert()).fields.join() === "4,1,1" && (await expert()).changed,
+    "the rules are kept for the next visit",
+  );
+  await p.click("#expert summary");
+  await setRule("minContinents", "99");
+  await setRule("maxPerCountry", "0");
+  await setRule("restMaps", "-3");
+  ok(
+    (await expert()).fields.join() === "7,1,0",
+    "a number outside a rule's limits becomes the nearest allowed: 7, 1, 0",
+  );
+  ok(
+    (await expert()).summary === "7 continents, 1 per country, no rest" &&
+      !/several challenge maps/.test((await expert()).hint),
+    "with 0, the countries do not rest, and the hint no longer says they do",
+  );
+  await setRule("minContinents", "1");
+  ok(
+    (await expert()).hint.startsWith("Chosen at random, with no country more than once."),
+    "with 1 continent, the hint leaves the continents out",
+  );
+  await p.click("#rulesReset");
+  ok(
+    (await expert()).fields.join() === "3,2,2" &&
+      !(await expert()).changed &&
+      (await p.locator("#expert .more-changed").count()) === 0,
+    "Reset to defaults brings back 3, 2 and 2",
+  );
+  await p.evaluate(() => {
+    localStorage.setItem("challenge.minContinents", JSON.stringify("<img>"));
+    localStorage.setItem("challenge.maxPerCountry", JSON.stringify({ a: 1 }));
+    localStorage.setItem("challenge.restMaps", JSON.stringify(true));
+  });
+  await p.reload();
+  ok((await expert()).fields.join() === "3,2,2", "tampered saved rules fall back to the defaults");
+  await p.click("#rulesReset", { force: true }).catch(() => {});
+  await p.evaluate(() =>
+    ["minContinents", "maxPerCountry", "restMaps"].forEach(n => localStorage.removeItem("challenge." + n)),
+  );
+  await p.setInputFiles("#file", mapFile("My Map.json", LOCATIONS));
+  await waitFree("10s", FREE_10S);
+
   // A tag with nothing left cannot be chosen
   await p.setInputFiles(
     "#file",
@@ -687,6 +826,27 @@ const hasTag = (item, tag) => tagsOf(item).some(t => typeof t === "string" && t.
     );
   }
 
+  // The number of maps a country rests for decides which countries rest
+  {
+    await p.click("#expert summary");
+    const restingWith = async n => {
+      await setRule("restMaps", n);
+      return p.evaluate(() => [...restingCountries()].sort().join());
+    };
+    const union = list => [...new Set(list.flatMap(m => [...m]))].sort().join();
+    const none = await restingWith("0"),
+      one = await restingWith("1"),
+      three = await restingWith("3"),
+      two = await restingWith("2");
+    ok(
+      none === "" &&
+        one === union([maps[5]]) &&
+        three === union([maps[3], maps[4], maps[5]]) &&
+        two === union([maps[4], maps[5]]),
+      "with 0 no country rests, with 1 those of the last map, with 3 those of the last three",
+    );
+  }
+
   // Where the file leaves no choice, resting countries are taken, and the page says so
   await p.setInputFiles("#file", mapFile("one.json", spots(4, "AU", -25, 134, ["10s"])));
   await waitFree("10s", 4);
@@ -719,6 +879,9 @@ const hasTag = (item, tag) => tagsOf(item).some(t => typeof t === "string" && t.
   await p.click("#select");
   await p.waitForTimeout(600); // the map has moved to the selection
   await p.screenshot({ path: path.join(__dirname, "../dist/screens/challenge.png") });
+  await p.evaluate(() => (document.getElementById("expert").open = true));
+  await p.locator("#expert").scrollIntoViewIfNeeded();
+  await p.screenshot({ path: path.join(__dirname, "../dist/screens/challenge-expert.png") });
   ok(
     (await p.evaluate(() => window.__hacked)) === undefined &&
       (await p.locator("#picked img, #picked script, #map .leaflet-popup img").count()) === 0,

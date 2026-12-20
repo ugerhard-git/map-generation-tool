@@ -7,10 +7,13 @@
 // GeoGuessr challenge (10 by default), from those with the tag chosen, by these rules ("selecting"):
 //
 //   - a location tagged "used" is never selected;
-//   - no country or territory more than twice (MAX_PER_COUNTRY);
-//   - at least three continents (MIN_CONTINENTS), where the locations to select from have that many;
+//   - no country or territory more than twice;
+//   - at least three continents, where the locations to select from have that many;
 //   - where possible, no country of the last two challenge maps downloaded since the page was opened
-//     (REST_MAPS, "restingCountries"): the page tries, the rules above come first.
+//     ("restingCountries"): the page tries, the rules above come first.
+//
+// The numbers of these three rules are the defaults; the visitor can change them under "Expert" in step 2
+// (RULES, "expert").
 //
 // The selection is listed and shown on the map. Each location can be previewed (a link that opens it in
 // Street View in a new tab, so the page needs no Google key) and removed: another random location then
@@ -34,7 +37,8 @@
 // was opened, for the countries that rest).
 //
 // Saved in the browser (localStorage, "challenge." + name): `tag` (the key of the tag chosen last, "" for
-// all locations; used for the next file that has it) and `count`.
+// all locations; used for the next file that has it), `count`, and the rules: `minContinents`,
+// `maxPerCountry`, `restMaps`.
 
 /* ---------- constants ---------- */
 const STORE_PREFIX = "challenge.";
@@ -46,11 +50,27 @@ const ALL = "";
 const USED_TAG = "used";
 /* How many locations a challenge has. */
 const COUNT = { min: 1, max: 1000, default: 10 };
-/* The rules of a selection (the owner's, December 2026). */
-const MAX_PER_COUNTRY = 2;
-const MIN_CONTINENTS = 3;
-/* For how many challenge maps a country rests after one it was in (see restingCountries). */
-const REST_MAPS = 2;
+/* The rules of a selection, set under "Expert" in step 2 (app.js: expert): the limits of each and its
+   default (the owner's values, December 2026). Each is saved under its name.
+     minContinents  the continents a selection lies on, at least (1: any)
+     maxPerCountry  how many locations of one country a selection may have
+     restMaps       for how many challenge maps a country rests after one it was in (0: none; see
+                    restingCountries) */
+const RULES = {
+  minContinents: { min: 1, max: 7, default: 3 },
+  maxPerCountry: { min: 1, max: 1000, default: 2 },
+  restMaps: { min: 0, max: 20, default: 2 },
+};
+/**
+ * @typedef {{ minContinents: number, maxPerCountry: number, restMaps: number }} Rules
+ * The rules as they are set.
+ */
+/** @type {Rules} */
+const DEFAULT_RULES = {
+  minContinents: RULES.minContinents.default,
+  maxPerCountry: RULES.maxPerCountry.default,
+  restMaps: RULES.restMaps.default,
+};
 /* The continents' names, as in Distribution. */
 const CONTINENT_NAMES = {
   europe: "Europe",
@@ -132,15 +152,17 @@ function countryAt(lat, lng) {
 }
 /* A continent's name, or "" for none. */
 const continentName = c => (Object.hasOwn(CONTINENT_NAMES, c) ? CONTINENT_NAMES[c] : "");
-/* The number of locations asked for, from what was typed or saved: a whole number within COUNT's limits,
-   the default for anything else. */
-function cleanCount(value) {
+/* A number from what was typed or saved: a whole number within the limits ({ min, max, default }), the
+   default for anything that is no number. */
+function cleanNumber(value, limits) {
   if (typeof value === "string") value = value.replace(/[\s,.'’]/g, "");
   const n = Math.round(Number(value));
-  return Number.isFinite(n) && value !== "" && value !== null
-    ? Math.min(COUNT.max, Math.max(COUNT.min, n))
-    : COUNT.default;
+  return Number.isFinite(n) && value !== "" && value !== null && typeof value !== "boolean"
+    ? Math.min(limits.max, Math.max(limits.min, n))
+    : limits.default;
 }
+/* The number of locations asked for. */
+const cleanCount = value => cleanNumber(value, COUNT);
 
 /* ---------- step 1: reading the map file ---------- */
 
@@ -295,19 +317,20 @@ function perCountry(locations) {
 
 /**
  * `start` filled up to `count` locations with candidates in the order given, leaving out those that would
- * make a country appear more than MAX_PER_COUNTRY times.
+ * make a country appear more than `maxPerCountry` times.
  * @param {Location[]} start
  * @param {Location[]} candidates
  * @param {number} count
+ * @param {number} [maxPerCountry]
  * @returns {Location[]}
  */
-function fillUp(start, candidates, count) {
+function fillUp(start, candidates, count, maxPerCountry = DEFAULT_RULES.maxPerCountry) {
   const out = [...start],
     taken = new Set(start),
     counts = perCountry(start);
   for (const l of candidates) {
     if (out.length >= count) break;
-    if (taken.has(l) || (counts[l.place.code] || 0) >= MAX_PER_COUNTRY) continue;
+    if (taken.has(l) || (counts[l.place.code] || 0) >= maxPerCountry) continue;
     out.push(l);
     taken.add(l);
     counts[l.place.code] = (counts[l.place.code] || 0) + 1;
@@ -316,8 +339,8 @@ function fillUp(start, candidates, count) {
 }
 
 /**
- * A random selection of `count` locations from the pool, with no country more than MAX_PER_COUNTRY times
- * and on at least MIN_CONTINENTS continents (fewer where the pool or the count has fewer). It has fewer
+ * A random selection of `count` locations from the pool, with no country more than `rules.maxPerCountry`
+ * times and on at least `rules.minContinents` continents (fewer where the pool or the count has fewer). It has fewer
  * than `count` locations where the pool cannot give more within the rules.
  *
  * First a plain random draw, which keeps the pool's own spread. Where that lands on too few continents
@@ -331,10 +354,11 @@ function fillUp(start, candidates, count) {
  * @param {number} count
  * @param {() => number} [random]
  * @param {Set<string>} [resting] the codes of the countries to avoid
+ * @param {Rules} [rules]
  * @returns {Location[]}
  */
-function drawSelection(pool, count, random = Math.random, resting = new Set()) {
-  const wanted = Math.min(MIN_CONTINENTS, count, continentsOf(pool).size);
+function drawSelection(pool, count, random = Math.random, resting = new Set(), rules = DEFAULT_RULES) {
+  const wanted = Math.min(rules.minContinents, count, continentsOf(pool).size);
   // In a random order, the locations of resting countries last.
   const inOrder = () => {
     const all = shuffled(pool, random);
@@ -342,7 +366,7 @@ function drawSelection(pool, count, random = Math.random, resting = new Set()) {
   };
   // Shuffled again, so that neither the locations of resting countries nor the seeds below always come
   // at the same rounds of the challenge.
-  const plain = fillUp([], inOrder(), count);
+  const plain = fillUp([], inOrder(), count, rules.maxPerCountry);
   if (continentsOf(plain).size >= wanted) return shuffled(plain, random);
   const order = inOrder();
   // The continents to start from, those first that the countries not resting reach.
@@ -353,26 +377,27 @@ function drawSelection(pool, count, random = Math.random, resting = new Set()) {
     wanted,
   );
   const seeds = continents.map(c => order.find(l => l.place.continent === c));
-  return shuffled(fillUp(seeds, order, count), random);
+  return shuffled(fillUp(seeds, order, count, rules.maxPerCountry), random);
 }
 
 /**
  * A random location to take the place of a removed one: from the pool, not selected already, and from a
- * country the selection has fewer than MAX_PER_COUNTRY times. While the selection is on fewer than
- * MIN_CONTINENTS continents, one from a further continent, where there is one. Among those, one from a
+ * country the selection has fewer than `rules.maxPerCountry` times. While the selection is on fewer than
+ * `rules.minContinents` continents, one from a further continent, where there is one. Among those, one from a
  * country that does not rest (see drawSelection), where there is one.
  * @param {Location[]} pool
  * @param {Location[]} selection the locations that stay
  * @param {() => number} [random]
  * @param {Set<string>} [resting] the codes of the countries to avoid
+ * @param {Rules} [rules]
  * @returns {Location | null} null when the pool has none left within the rules
  */
-function replacement(pool, selection, random = Math.random, resting = new Set()) {
+function replacement(pool, selection, random = Math.random, resting = new Set(), rules = DEFAULT_RULES) {
   const taken = new Set(selection),
     counts = perCountry(selection);
-  let candidates = pool.filter(l => !taken.has(l) && (counts[l.place.code] || 0) < MAX_PER_COUNTRY);
+  let candidates = pool.filter(l => !taken.has(l) && (counts[l.place.code] || 0) < rules.maxPerCountry);
   const have = continentsOf(selection);
-  if (have.size < MIN_CONTINENTS) {
+  if (have.size < rules.minContinents) {
     const further = candidates.filter(l => l.place.continent && !have.has(l.place.continent));
     if (further.length) candidates = further;
   }
@@ -455,16 +480,23 @@ let handedOut = new Set();
 /** @type {{ draw: number, countries: Set<string> }[]} */
 const downloadedMaps = [];
 let draw = 0;
-/* The countries that rest: those of the last REST_MAPS challenge maps downloaded before the selection
-   shown. A new selection avoids them where it can, so a country in one challenge map comes again in the
-   fourth at the earliest (the owner's wish, December 2026). */
-const restingCountries = () =>
-  new Set(
-    downloadedMaps
-      .filter(m => m.draw !== draw)
-      .slice(-REST_MAPS)
-      .flatMap(m => [...m.countries]),
-  );
+/* The rules as set under "Expert" (app.js: expert). */
+/** @type {Rules} */
+const rules = { ...DEFAULT_RULES };
+/* The countries that rest: those of the last `rules.restMaps` challenge maps downloaded before the
+   selection shown. A new selection avoids them where it can, so with 2, the default, a country in one
+   challenge map comes again in the fourth at the earliest (the owner's wish, December 2026). */
+function restingCountries() {
+  const before = downloadedMaps.filter(m => m.draw !== draw);
+  // (slice(-0) would be all of them, so 0 is told apart)
+  const last = rules.restMaps ? before.slice(-rules.restMaps) : [];
+  return new Set(last.flatMap(m => [...m.countries]));
+}
+/* "the last 2 challenge maps", "the last challenge map": the maps whose countries rest. */
+const lastMaps = () =>
+  rules.restMaps === 1 ? "the last challenge map" : `the last ${rules.restMaps} challenge maps`;
+/* "once", "2 times". */
+const times = n => (n === 1 ? "once" : `${fmt(n)} times`);
 /* How many of the locations lie in a resting country. */
 const restingIn = locations => {
   const resting = restingCountries();
@@ -572,7 +604,7 @@ $("select").addEventListener("click", () => {
     pool = poolOf(tag);
   $("count").value = fmt(count);
   draw++;
-  picked = drawSelection(pool, count, Math.random, restingCountries());
+  picked = drawSelection(pool, count, Math.random, restingCountries(), rules);
   pickedTag = tag;
   $("downloadStatus").hidden = true;
   const notes = [];
@@ -580,17 +612,17 @@ $("select").addEventListener("click", () => {
     notes.push(
       picked.length === pool.length
         ? `Only ${plural(pool.length, "location", "locations")}${taggedWords(tag)} ${pool.length === 1 ? "is" : "are"} free to select.`
-        : `Only ${plural(picked.length, "location", "locations")} could be selected: the ${fmt(pool.length)} free locations${taggedWords(tag)} lie in ${plural(countriesOf(pool).size, "country", "countries")}, and none may appear more than ${MAX_PER_COUNTRY} times.`,
+        : `Only ${plural(picked.length, "location", "locations")} could be selected: the ${fmt(pool.length)} free locations${taggedWords(tag)} lie in ${plural(countriesOf(pool).size, "country", "countries")}, and none may appear more than ${times(rules.maxPerCountry)}.`,
     );
   const continents = continentsOf(picked).size;
-  if (picked.length >= MIN_CONTINENTS && continents < MIN_CONTINENTS)
+  if (picked.length >= rules.minContinents && continents < rules.minContinents)
     notes.push(
       `The free locations${taggedWords(tag)} lie on only ${plural(continents, "continent", "continents")}.`,
     );
   const resting = restingIn(picked);
   if (resting)
     notes.push(
-      `${plural(resting, "location lies", "locations lie")} in a country of the last ${REST_MAPS} challenge maps downloaded: the other free locations were not enough.`,
+      `${plural(resting, "location lies", "locations lie")} in a country of ${lastMaps()} downloaded: the other free locations were not enough.`,
     );
   showSelectNote(notes.join(" "));
   render();
@@ -605,13 +637,13 @@ function removeLocation(location) {
   if (at < 0) return;
   rejected.add(location);
   const rest = picked.filter(l => l !== location);
-  const next = replacement(poolOf(pickedTag), rest, Math.random, restingCountries());
+  const next = replacement(poolOf(pickedTag), rest, Math.random, restingCountries(), rules);
   picked = next ? picked.map(l => (l === location ? next : l)) : rest;
   $("downloadStatus").hidden = true;
   showSelectNote(
     next
       ? restingIn([next])
-        ? `Its place is taken by a location in a country of the last ${REST_MAPS} challenge maps downloaded: no other was free.`
+        ? `Its place is taken by a location in a country of ${lastMaps()} downloaded: no other was free.`
         : ""
       : `No other location${taggedWords(pickedTag)} is free to take its place: ${plural(picked.length, "location is", "locations are")} left.`,
   );
@@ -831,8 +863,48 @@ function render(choose) {
   drawPins();
 }
 
+/* ---------- expert: the rules of a selection ---------- */
+/* The fields under "Expert" in step 2, one per rule, with the rule's name as the field's id. Closed until
+   asked for: the defaults suit most challenges (the owner's wish, December 2026). A changed rule counts
+   from the next selection or replacement on; the selection shown stays as it is. */
+
+/* Shows the rules: in their fields, as the one-line summary of the closed section with "changed" where
+   they differ from the defaults (as "More options" in the other tools), and in the hint of step 2. */
+function showRules() {
+  for (const name of Object.keys(RULES)) $(name).value = fmt(rules[name]);
+  $("sumExpert").textContent =
+    `${plural(rules.minContinents, "continent", "continents")}, ${fmt(rules.maxPerCountry)} per country, ` +
+    (rules.restMaps ? `rest for ${plural(rules.restMaps, "map", "maps")}` : "no rest");
+  const changed = Object.keys(RULES).some(name => rules[name] !== RULES[name].default);
+  $("expert").classList.toggle("changed", changed);
+  $("expert").querySelector(".more-changed")?.remove();
+  if (changed) $("sumExpert").after(makeElement("span", { className: "more-changed" }, "changed"));
+  $("rulesHint").textContent =
+    "Chosen at random" +
+    (rules.minContinents > 1 ? `, from at least ${fmt(rules.minContinents)} continents` : "") +
+    `, with no country more than ${times(rules.maxPerCountry)}. Locations tagged "${USED_TAG}" are left out.` +
+    (rules.restMaps
+      ? ` When you make several challenge maps in a row, the countries of ${lastMaps()} you downloaded are avoided where possible.`
+      : "");
+}
+for (const name of Object.keys(RULES))
+  $(name).addEventListener("change", () => {
+    rules[name] = cleanNumber($(name).value, RULES[name]);
+    store.set(name, rules[name]);
+    showRules();
+  });
+$("rulesReset").addEventListener("click", () => {
+  for (const name of Object.keys(RULES)) {
+    rules[name] = RULES[name].default;
+    store.set(name, rules[name]);
+  }
+  showRules();
+});
+
 /* ---------- start ---------- */
 {
   $("count").value = fmt(cleanCount(store.get("count", COUNT.default)));
+  for (const name of Object.keys(RULES)) rules[name] = cleanNumber(store.get(name, null), RULES[name]);
+  showRules();
   render();
 }
