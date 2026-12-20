@@ -65,6 +65,13 @@
   background: var(--blue);
 }
 
+/* ---------- expert: the rules of a selection ---------- */
+/* The other tools' "More options" box (.more in the shared styles). Its units are words, longer than the
+   shared fields' "km": more room for them at the right of the number. */
+#expert .unit input {
+  padding-right: 6.5em;
+}
+
 /* ---------- step 3: the selected locations ---------- */
 .picked-summary {
   margin: 0 0 10px;
