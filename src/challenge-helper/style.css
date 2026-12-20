@@ -49,9 +49,9 @@
 }
 
 /* ---------- step 2: which locations and how many ---------- */
-/* How many locations a tag still has, after its name. */
-.available {
-  color: var(--muted);
+/* The first field of the step sits right under its heading. */
+.field.first {
+  margin-top: 0;
 }
 #select {
   margin-top: 14px;

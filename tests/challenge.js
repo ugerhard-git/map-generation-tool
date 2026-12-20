@@ -1,5 +1,5 @@
-// Challenge Helper, the fifth tool (src/challenge-helper/): a map file in, a random selection of its
-// locations for a GeoGuessr challenge out, as a challenge map and as the map with "used" tags. The page
+// Challenge Helper, the fifth tool (src/challenge-helper/): a map file in, its tags to choose from (without
+// country names and "used"), and a random selection of its locations for a GeoGuessr challenge out, as a challenge map and as the map with "used" tags. The page
 // has no Google and no server: only the map's pictures are asked for, and answered here with an empty one.
 const { chromium } = require("./pw.js");
 const { CHALLENGE_HELPER, isSite, serveSite, SPLIT, DIST } = require("./site.js");
@@ -35,7 +35,7 @@ const LOCATIONS = [
   ...spots(2, "GB", 53, -1.5, ["10s"]),
   spot("SE", 60, 15, ["10s"]),
   spot("NO", 61, 9, ["10s"]),
-  ...spots(2, "JP", 36, 138, ["10s"]),
+  ...spots(2, "JP", 36, 138, ["10s", "Gen 4"]),
   spot("TH", 15, 101, ["10s"]),
   spot("IN", 22, 78, ["10s"]),
   spot("ID", -7, 110, ["10s"]),
@@ -51,7 +51,7 @@ const LOCATIONS = [
   spot("KE", -1, 37, ["10s", "used"]),
   spot("AU", -25, 134, ["10s", "Used"]),
   // the 40s locations: two continents only; a location coded US in Puerto Rico counts as Puerto Rico
-  ...spots(3, "US", 39, -98, ["40s"]),
+  ...spots(3, "US", 39, -98, ["40s", "USA"]), // "USA": the country tag the other tools give
   spot("US", 18.2, -66.5, ["40s"]),
   spot("BR", -10, -52, ["40s"]),
   // text that must never be run: as a country code, a tag and a panorama id
@@ -110,6 +110,23 @@ const hasTag = (item, tag) => tagsOf(item).some(t => typeof t === "string" && t.
     );
   };
 
+  /* The choices of "From the locations tagged": each option's value, text and whether it is greyed out. */
+  const choices = () =>
+    p.evaluate(() =>
+      [...document.getElementById("tag").options].map(o => ({
+        value: o.value,
+        text: o.textContent,
+        disabled: o.disabled,
+      })),
+    );
+  /* Waits until a choice shows this many free locations: a new file has been read. */
+  const waitFree = (value, n) =>
+    p.waitForFunction(
+      ([v, end]) =>
+        [...document.getElementById("tag").options].some(o => o.value === v && o.textContent.endsWith(end)),
+      [value, `(${n} free)`],
+    );
+
   await p.goto(CHALLENGE_HELPER);
 
   // The page as a first visitor sees it
@@ -117,10 +134,10 @@ const hasTag = (item, tag) => tagsOf(item).some(t => typeof t === "string" && t.
     (await p.isDisabled("#select")) &&
       (await p.isDisabled("#downloadChallenge")) &&
       (await p.isDisabled("#downloadUsed")) &&
-      (await p.isChecked("input[name=tag][value='10s']")) &&
+      (await p.isDisabled("#tag")) &&
       (await p.inputValue("#count")) === "10" &&
       (await p.isVisible("#pickedEmpty")),
-    "at first: 10s and 10 locations are chosen, and nothing can be selected or downloaded yet",
+    "at first: 10 locations are asked for, and nothing can be chosen, selected or downloaded yet",
   );
   ok((await p.locator("#map.leaflet-container").count()) === 1, "the map is shown");
 
@@ -132,16 +149,18 @@ const hasTag = (item, tag) => tagsOf(item).some(t => typeof t === "string" && t.
   });
   await p.waitForSelector("#fileError:not([hidden])");
   ok(/not a JSON file/.test(await p.textContent("#fileError")), "a file that is not JSON is refused");
+  // A map without tags of its own: all locations can still be selected from
   await p.setInputFiles(
     "#file",
-    mapFile("plain.json", [{ lat: 1, lng: 2 }, spot("DE", 51, 10, ["Germany"])]),
+    mapFile("plain.json", [{ lat: 1, lng: 2 }, spot("DE", 51, 10, ["Germany"]), spot("FR", 47, 2, ["used"])]),
   );
-  await p.waitForFunction(() =>
-    /tagged "10s" or "40s"/.test(document.getElementById("fileError").textContent),
-  );
+  await waitFree("", 2);
   ok(
-    await p.isDisabled("#select"),
-    "a map without 10s or 40s tags is refused, and says which tags are needed",
+    JSON.stringify(await choices()) ===
+      JSON.stringify([{ value: "", text: "All locations (2 free)", disabled: false }]) &&
+      (await p.isEnabled("#select")) &&
+      /No tags to select from; 1 country tag left out\./.test(await p.textContent("#fileInfo")),
+    'a map with only country tags and "used" offers "All locations"',
   );
 
   // Step 1: the map file
@@ -149,18 +168,46 @@ const hasTag = (item, tag) => tagsOf(item).some(t => typeof t === "string" && t.
   await p.waitForSelector("#select:not([disabled])");
   const info = await p.textContent("#fileInfo");
   ok(
-    info.includes(`${LOCATIONS.length - 1} locations`) &&
-      info.includes('39 tagged "10s"') &&
-      info.includes('5 tagged "40s"') &&
-      info.includes('2 tagged "used"') &&
+    info.startsWith(`${LOCATIONS.length - 1} locations, 2 tagged "used". `) &&
+      info.includes("4 tags to select from; 2 country tags left out.") &&
       info.includes("1 skipped") &&
       (await p.isHidden("#fileError")),
-    "the file's locations are counted by tag: " + info,
+    "the file's locations and tags are counted: " + info,
   );
+  {
+    const list = await choices();
+    const texts = list.map(o => o.text);
+    ok(
+      list.length === 5 &&
+        texts.includes(`10s (${FREE_10S} free)`) &&
+        texts.includes("40s (5 free)") &&
+        texts.includes("Gen 4 (2 free)") &&
+        texts.includes(HOSTILE + " (1 free)") &&
+        texts.indexOf(`10s (${FREE_10S} free)`) < texts.indexOf("40s (5 free)") &&
+        texts[4] === `All locations (${LOCATIONS.length - 3} free)` &&
+        list.every(o => !o.disabled),
+      'the tags of the file can be chosen, with their free locations; "All locations" is last: ' +
+        texts.join(" | "),
+    );
+    ok(
+      !texts.some(t => /Germany|USA|used/i.test(t)),
+      'country tags ("Germany", "USA") and "used" are not offered',
+    );
+    ok((await p.inputValue("#tag")) === "10s", "10s is chosen at first");
+  }
   ok(
-    (await p.textContent("#available-10s")) === `(${FREE_10S} free)` &&
-      (await p.textContent("#available-40s")) === "(5 free)",
-    'each tag shows how many locations are free: those tagged "used" are not',
+    await p.evaluate(
+      () =>
+        isCountryTag("Germany") &&
+        isCountryTag(" usa ") &&
+        isCountryTag("United States") &&
+        isCountryTag("Puerto Rico") &&
+        !isCountryTag("10s") &&
+        !isCountryTag("Gen 4") &&
+        !isCountryTag("Dead end") &&
+        !isCountryTag("04-2023"),
+    ),
+    "country tags are told by the countries' names and the other tools' tags, whatever their capitals",
   );
   ok(
     await p.evaluate(() => {
@@ -313,7 +360,7 @@ const hasTag = (item, tag) => tagsOf(item).some(t => typeof t === "string" && t.
     "Remove works from the list too",
   );
   ok(
-    (await p.textContent("#available-10s")) === `(${FREE_10S - 2} free)`,
+    (await choices()).some(o => o.text === `10s (${FREE_10S - 2} free)`),
     "removed locations no longer count as free",
   );
   {
@@ -410,10 +457,7 @@ const hasTag = (item, tag) => tagsOf(item).some(t => typeof t === "string" && t.
 
   // The map with "used" tags, chosen again: those locations are gone from the pool, and the names do not grow
   await p.setInputFiles("#file", mapFile(usedBoth.name, usedBoth.data));
-  await p.waitForFunction(
-    n => document.getElementById("available-10s").textContent === `(${n} free)`,
-    FREE_10S - 20,
-  );
+  await waitFree("10s", FREE_10S - 20);
   await p.click("#select");
   const third = await selection();
   ok(
@@ -428,11 +472,8 @@ const hasTag = (item, tag) => tagsOf(item).some(t => typeof t === "string" && t.
 
   // 40s: fewer locations than asked for, and two continents only
   await p.setInputFiles("#file", mapFile("My Map.json", { name: "My map", customCoordinates: LOCATIONS }));
-  await p.waitForFunction(
-    n => document.getElementById("available-10s").textContent === `(${n} free)`,
-    FREE_10S,
-  );
-  await p.check("input[name=tag][value='40s']");
+  await waitFree("10s", FREE_10S);
+  await p.selectOption("#tag", "40s");
   await p.click("#select");
   const forty = await selection();
   const note = await p.textContent("#selectNote");
@@ -462,17 +503,21 @@ const hasTag = (item, tag) => tagsOf(item).some(t => typeof t === "string" && t.
   await p.fill("#count", "5");
   await p.dispatchEvent("#count", "change");
   await p.reload();
+  await p.setInputFiles("#file", mapFile("My Map.json", LOCATIONS));
+  await waitFree("10s", FREE_10S);
   ok(
-    (await p.isChecked("input[name=tag][value='40s']")) && (await p.inputValue("#count")) === "5",
-    "the tag and the number of locations are kept for the next visit",
+    (await p.inputValue("#tag")) === "40s" && (await p.inputValue("#count")) === "5",
+    "the tag chosen last and the number of locations are kept for the next visit",
   );
   await p.evaluate(() => {
     localStorage.setItem("challenge.tag", JSON.stringify("<img>"));
     localStorage.setItem("challenge.count", JSON.stringify("many"));
   });
   await p.reload();
+  await p.setInputFiles("#file", mapFile("My Map.json", LOCATIONS));
+  await waitFree("10s", FREE_10S);
   ok(
-    (await p.isChecked("input[name=tag][value='10s']")) && (await p.inputValue("#count")) === "10",
+    (await p.inputValue("#tag")) === "10s" && (await p.inputValue("#count")) === "10",
     "tampered saved settings fall back to 10s and 10 locations",
   );
   ok(
@@ -491,23 +536,62 @@ const hasTag = (item, tag) => tagsOf(item).some(t => typeof t === "string" && t.
     "#file",
     mapFile("forty.json", [spot("US", 39, -98, ["40s"]), spot("DE", 51, 10, ["10s", "used"])]),
   );
-  await p.waitForSelector("#select:not([disabled])");
+  await waitFree("40s", 1);
   ok(
-    (await p.isDisabled("input[name=tag][value='10s']")) &&
-      (await p.isChecked("input[name=tag][value='40s']")),
-    "a tag whose locations are all used is greyed out, and the other one is chosen",
+    (await choices()).find(o => o.value === "10s").disabled && (await p.inputValue("#tag")) === "40s",
+    "a tag whose locations are all used is greyed out, and another one is chosen",
+  );
+
+  // Any tag of the file works, and all locations too
+  await p.setInputFiles("#file", mapFile("My Map.json", LOCATIONS));
+  await waitFree("10s", FREE_10S);
+  await p.selectOption("#tag", "gen 4");
+  await p.click("#select");
+  ok(
+    (await selection()).every(l => l.code === "JP") &&
+      (await selection()).length === 2 &&
+      /^Only 2 locations tagged "Gen 4" are free to select\.$/.test(await p.textContent("#selectNote")) &&
+      /^2 locations tagged "Gen 4" in 1 country on 1 continent\.$/.test(
+        await p.textContent("#pickedSummary"),
+      ),
+    "a selection from another tag of the file takes its locations only, and names the tag as the file writes it",
+  );
+  ok(
+    /^my-map-challenge-gen-4-\d{4}-\d{2}-\d{2}\.json$/.test((await downloadOf("#downloadChallenge")).name),
+    "its challenge map has the tag in its name",
+  );
+  await p.selectOption("#tag", "");
+  await p.click("#select");
+  {
+    const all = await selection();
+    const counts = {};
+    for (const l of all) counts[l.code] = (counts[l.code] || 0) + 1;
+    ok(
+      all.length === 10 &&
+        Object.values(counts).every(n => n <= 2) &&
+        all.every(l => !hasTag(LOCATIONS[l.index], "used") && !hasTag(LOCATIONS[l.index], "gen 4")) &&
+        /^10 locations in \d+ countries on \d continents\.$/.test(await p.textContent("#pickedSummary")),
+      '"All locations" selects from every location that is not used, tagged or not',
+    );
+    ok(
+      /^my-map-challenge-\d{4}-\d{2}-\d{2}\.json$/.test((await downloadOf("#downloadChallenge")).name),
+      "its challenge map has no tag in its name",
+    );
+  }
+  ok(
+    (await p.locator("#tag img, #tag script").count()) === 0 &&
+      (await p.evaluate(() => window.__hacked)) === undefined,
+    "a tag is shown as text, never as HTML",
   );
 
   // A screenshot of a selection, and the hostile text
   await p.setInputFiles("#file", mapFile("My Map.json", LOCATIONS));
-  await p.waitForFunction(
-    n => document.getElementById("available-10s").textContent === `(${n} free)`,
-    FREE_10S,
-  );
-  await p.check("input[name=tag][value='10s']");
-  await p.click("#select");
+  await waitFree("10s", FREE_10S);
+  await p.selectOption("#tag", "10s");
   await p.setViewportSize({ width: 1360, height: 1500 }); // tall enough for the whole panel
-  await p.waitForTimeout(400);
+  await p.waitForTimeout(300);
+  await p.click("#select");
+  await p.waitForTimeout(600); // the map has moved to the selection
   await p.screenshot({ path: path.join(__dirname, "../dist/screens/challenge.png") });
   ok(
     (await p.evaluate(() => window.__hacked)) === undefined &&

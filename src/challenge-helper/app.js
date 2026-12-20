@@ -1,8 +1,10 @@
 // Challenge Helper: the page's app code. Asked for by the owner in December 2026.
 //
-// How it works: the visitor chooses one map-making.app map file (JSON) whose locations are tagged "10s" or
-// "40s" (the time per round they suit). The page selects a number of them at random for a GeoGuessr
-// challenge (10 by default), from the locations with the tag chosen, by these rules ("selecting"):
+// How it works: the visitor chooses one map-making.app map file (JSON). The page lists the tags its
+// locations have, without the tags that name a country and without "used" ("the file's tags"), and the
+// visitor chooses one of them, or all locations ("10s" at first where the file has it: the owner tags
+// locations with the seconds per round they suit). The page selects a number of locations at random for a
+// GeoGuessr challenge (10 by default), from those with the tag chosen, by these rules ("selecting"):
 //
 //   - a location tagged "used" is never selected;
 //   - no country or territory more than twice (MAX_PER_COUNTRY);
@@ -28,12 +30,15 @@
 // was made from), `rejected` (locations the visitor removed) and `handedOut` (locations of challenge maps
 // already downloaded).
 //
-// Saved in the browser (localStorage, "challenge." + name): `tag` and `count`.
+// Saved in the browser (localStorage, "challenge." + name): `tag` (the key of the tag chosen last, "" for
+// all locations; used for the next file that has it) and `count`.
 
 /* ---------- constants ---------- */
 const STORE_PREFIX = "challenge.";
-/* The tags a challenge can be made from (the owner's: seconds per round), the first the default. */
-const TAGS = ["10s", "40s"];
+/* The tag chosen at first where the file has it (the owner's tags: "10s" and "40s", seconds per round). */
+const DEFAULT_TAG = "10s";
+/* The choice "All locations" in the list of tags: no tag. */
+const ALL = "";
 /* The tag of locations that were in a challenge before: never selected, and added by this page. */
 const USED_TAG = "used";
 /* How many locations a challenge has. */
@@ -135,10 +140,11 @@ function cleanCount(value) {
 /* ---------- step 1: reading the map file ---------- */
 
 /**
- * @typedef {{ lat: number, lng: number, code: string, index: number, tags: string[],
+ * @typedef {{ lat: number, lng: number, code: string, index: number, tags: string[], keys: Set<string>,
  *   place: { code: string, continent: string } }} Location
  * One location of the map file: its position, the file's country code ("" for none), where it is in the
- * file's list (`index`), its tags, and its country and continent as this page counts them (placeOf).
+ * file's list (`index`), its tags as written and as compared (`keys`, see tagKey), and its country and
+ * continent as this page counts them (placeOf).
  */
 
 /**
@@ -178,7 +184,14 @@ function readMap(text) {
     const code = typeof l.countryCode === "string" ? l.countryCode.trim().toUpperCase() : "";
     const tags =
       l.extra && Array.isArray(l.extra.tags) ? l.extra.tags.filter(t => typeof t === "string") : [];
-    const location = { lat, lng, code: /^[A-Z]{2}$/.test(code) ? code : "", index, tags };
+    const location = {
+      lat,
+      lng,
+      code: /^[A-Z]{2}$/.test(code) ? code : "",
+      index,
+      tags,
+      keys: new Set(tags.map(tagKey)),
+    };
     location.place = placeOf(location);
     locations.push(location);
   }
@@ -209,8 +222,49 @@ function placeOf(location) {
   return here ? { code: here, continent: hereContinent } : { code: "", continent: "" };
 }
 
-/* True when the location has the tag. Capitals and spaces around it do not matter ("Used", "10S"). */
-const hasTag = (location, tag) => location.tags.some(t => t.trim().toLowerCase() === tag);
+/* ---------- the file's tags ---------- */
+
+/* A tag as it is compared: capitals and spaces around it do not matter ("Used", " 10S "). */
+const tagKey = tag => tag.trim().toLowerCase();
+/* True when the location has the tag (given as its key). */
+const hasTag = (location, tag) => location.keys.has(tag);
+
+/* The tags that name a country or territory, as keys: the names the other tools tag locations with (the
+   owner's list, "USA"), the names in this page's data and the browser's English names. */
+const COUNTRY_TAG_KEYS = new Set();
+for (const code of Object.keys(PLACES)) {
+  COUNTRY_TAG_KEYS.add(tagKey(PLACES[code].name));
+  if (Object.hasOwn(COUNTRY_TAGS, code)) COUNTRY_TAG_KEYS.add(tagKey(COUNTRY_TAGS[code]));
+  try {
+    const name = regionNames && regionNames.of(code);
+    if (name) COUNTRY_TAG_KEYS.add(tagKey(name));
+  } catch {}
+}
+const isCountryTag = tag => COUNTRY_TAG_KEYS.has(tagKey(tag));
+
+/**
+ * The tags a selection can be made from: every tag of the locations, except those that name a country
+ * (they say where a location is, not what kind it is) and "used". Sorted by name, numbers in their order
+ * ("10s" before "40s" before "100s").
+ * @param {Location[]} locations
+ * @returns {{ tags: { key: string, name: string }[], countryTags: number }} `name` is the tag as first
+ *   written in the file; `countryTags` how many different country tags were left out.
+ */
+function fileTags(locations) {
+  const found = new Map(),
+    countries = new Set();
+  for (const l of locations)
+    for (const key of l.keys) {
+      if (!key || key === USED_TAG) continue;
+      if (isCountryTag(key)) {
+        countries.add(key);
+        continue;
+      }
+      if (!found.has(key)) found.set(key, { key, name: l.tags.find(t => tagKey(t) === key).trim() });
+    }
+  const tags = [...found.values()].sort((a, b) => a.key.localeCompare(b.key, "en", { numeric: true }));
+  return { tags, countryTags: countries.size };
+}
 
 /* ---------- selecting ---------- */
 
@@ -358,28 +412,40 @@ function previewLink(item) {
 
 /* ---------- the page ---------- */
 
-/** @type {null | { fileName: string, read: ReturnType<typeof readMap> }} */
+/** @type {null | { fileName: string, read: ReturnType<typeof readMap>,
+ *   tags: ReturnType<typeof fileTags>["tags"], countryTags: number }} */
 let file = null;
 /** @type {Location[]} */
 let picked = [];
-let pickedTag = TAGS[0];
+let pickedTag = ALL;
 /* Locations the visitor removed from a selection: left out until the file is chosen again. */
 let rejected = new Set();
 /* Locations of challenge maps already downloaded: not selected again, and tagged "used" in the download
    of the map. */
 let handedOut = new Set();
 
-/* The tag chosen in step 2. */
-const currentTag = () => {
-  const v = document.querySelector("input[name=tag]:checked")?.value;
-  return TAGS.includes(v) ? v : TAGS[0];
-};
-/* The locations a selection may be made from: with the tag, not tagged "used", not removed by the
-   visitor and not in a challenge map downloaded before. */
+/* True for a choice step 2 offers: one of the file's tags (as its key), or all locations. */
+const isChoice = tag => tag === ALL || (!!file && file.tags.some(t => t.key === tag));
+/* The tag chosen in step 2, as its key; ALL for all locations. */
+const currentTag = () => (isChoice($("tag").value) ? $("tag").value : ALL);
+/* ' tagged "10s"' for a tag as the file writes it, and nothing for all locations: "5 locations tagged
+   "10s"", "5 locations". */
+const taggedWords = tag => (tag === ALL ? "" : ` tagged "${file.tags.find(t => t.key === tag).name}"`);
+/* The locations a selection may be made from: with the tag (any, for all locations), not tagged "used",
+   not removed by the visitor and not in a challenge map downloaded before. */
 const poolOf = tag =>
   file.read.locations.filter(
-    l => hasTag(l, tag) && !hasTag(l, USED_TAG) && !rejected.has(l) && !handedOut.has(l),
+    l => (tag === ALL || hasTag(l, tag)) && !hasTag(l, USED_TAG) && !rejected.has(l) && !handedOut.has(l),
   );
+/* The choice step 2 starts with for a new file: the tag chosen last time, else "10s", where the file has
+   it with locations free; else its first tag that has some; else all locations. */
+function firstChoice() {
+  const free = tag => isChoice(tag) && poolOf(tag).length > 0;
+  const saved = store.get("tag", DEFAULT_TAG);
+  if (typeof saved === "string" && free(saved)) return saved;
+  if (free(DEFAULT_TAG)) return DEFAULT_TAG;
+  return file.tags.find(t => free(t.key))?.key ?? ALL;
+}
 
 /* ---------- step 1: choosing a file ---------- */
 async function loadFile(chosen) {
@@ -396,18 +462,9 @@ async function loadFile(chosen) {
   }
   const read = readMap(text);
   if (read.error) return showError(read.error);
-  if (!read.locations.some(l => TAGS.some(tag => hasTag(l, tag))))
-    return showError(
-      `None of the locations in this file is tagged "${TAGS.join('" or "')}". Tag them in map-making.app, export the map again and choose that file.`,
-    );
-  file = { fileName: chosen.name.slice(0, 200), read };
+  file = { fileName: chosen.name.slice(0, 200), read, ...fileTags(read.locations) };
   startOver();
-  // A tag without locations left cannot be chosen: move to one that has some.
-  if (!poolOf(currentTag()).length) {
-    const other = TAGS.find(tag => poolOf(tag).length);
-    if (other) document.querySelector(`input[name=tag][value="${other}"]`).checked = true;
-  }
-  render();
+  render(firstChoice());
 }
 function showError(text) {
   file = null;
@@ -443,11 +500,10 @@ window.addEventListener("drop", e => {
 });
 
 /* ---------- step 2: which locations and how many ---------- */
-for (const r of document.querySelectorAll("input[name=tag]"))
-  r.addEventListener("change", () => {
-    store.set("tag", currentTag());
-    render();
-  });
+$("tag").addEventListener("change", () => {
+  store.set("tag", currentTag());
+  render();
+});
 $("count").addEventListener("change", () => {
   const count = cleanCount($("count").value);
   $("count").value = fmt(count);
@@ -475,13 +531,13 @@ $("select").addEventListener("click", () => {
   if (picked.length < count)
     notes.push(
       picked.length === pool.length
-        ? `Only ${plural(pool.length, "location", "locations")} tagged "${tag}" ${pool.length === 1 ? "is" : "are"} free to select.`
-        : `Only ${plural(picked.length, "location", "locations")} could be selected: the ${fmt(pool.length)} free locations tagged "${tag}" lie in ${plural(countriesOf(pool).size, "country", "countries")}, and none may appear more than ${MAX_PER_COUNTRY} times.`,
+        ? `Only ${plural(pool.length, "location", "locations")}${taggedWords(tag)} ${pool.length === 1 ? "is" : "are"} free to select.`
+        : `Only ${plural(picked.length, "location", "locations")} could be selected: the ${fmt(pool.length)} free locations${taggedWords(tag)} lie in ${plural(countriesOf(pool).size, "country", "countries")}, and none may appear more than ${MAX_PER_COUNTRY} times.`,
     );
   const continents = continentsOf(picked).size;
   if (picked.length >= MIN_CONTINENTS && continents < MIN_CONTINENTS)
     notes.push(
-      `The free locations tagged "${tag}" lie on only ${plural(continents, "continent", "continents")}.`,
+      `The free locations${taggedWords(tag)} lie on only ${plural(continents, "continent", "continents")}.`,
     );
   showSelectNote(notes.join(" "));
   render();
@@ -502,7 +558,7 @@ function removeLocation(location) {
   showSelectNote(
     next
       ? ""
-      : `No other location tagged "${pickedTag}" is free to take its place: ${plural(picked.length, "location is", "locations are")} left.`,
+      : `No other location${taggedWords(pickedTag)} is free to take its place: ${plural(picked.length, "location is", "locations are")} left.`,
   );
   render();
   showSelection();
@@ -582,7 +638,8 @@ $("downloadChallenge").addEventListener("click", () => {
   if (!file || !picked.length) return;
   download(
     challengeFile(file.read, picked),
-    `${downloadBase()}-challenge-${pickedTag}-${today()}.json`,
+    // The tag is part of the name ("my-map-challenge-10s-2026-12-20.json"); all locations have none.
+    `${downloadBase()}-challenge-${pickedTag === ALL ? "" : fileBase(pickedTag) + "-"}${today()}.json`,
     "application/json",
   );
   // From now on these locations count as used, whatever is selected next.
@@ -665,23 +722,39 @@ function openPin(location) {
 }
 
 /* ---------- the page as a whole ---------- */
-function render() {
-  // Step 1 and 2: what the file has, and what each tag still has to select from.
-  for (const tag of TAGS) {
-    const free = file ? poolOf(tag).length : 0;
-    $("available-" + tag).textContent = file ? `(${fmt(free)} free)` : "";
-    document.querySelector(`input[name=tag][value="${tag}"]`).disabled = !!file && !free;
-  }
+/* Shows the page as the state has it. `choose` sets the choice of step 2 (for a new file); without it
+   the choice stays. */
+function render(choose) {
+  // Step 2: the file's tags, each with the locations it still has to select from.
+  const tag = file && isChoice(choose) ? choose : file ? currentTag() : ALL;
+  const option = (value, text, free) => makeElement("option", { value, disabled: !free }, text);
+  if (file) {
+    // Counted in one pass over the locations, as a map may have many tags.
+    const free = { [ALL]: 0 };
+    for (const l of poolOf(ALL)) {
+      free[ALL]++;
+      for (const key of l.keys) free[key] = (free[key] || 0) + 1;
+    }
+    $("tag").replaceChildren(
+      ...file.tags.map(t => option(t.key, `${t.name} (${fmt(free[t.key] || 0)} free)`, free[t.key])),
+      option(ALL, `All locations (${fmt(free[ALL])} free)`, free[ALL]),
+    );
+    $("tag").value = tag;
+  } else $("tag").replaceChildren(option(ALL, "Choose a map file first", true));
+  $("tag").disabled = !file;
   $("select").disabled = !file || !poolOf(currentTag()).length;
   $("select").textContent = picked.length ? "Select new locations" : "Select locations";
+  // Step 1: what the file has.
   if (file) {
     const all = file.read.locations;
     const used = all.filter(l => hasTag(l, USED_TAG)).length;
     $("fileInfo").hidden = false;
     $("fileInfo").textContent =
-      `${plural(all.length, "location", "locations")}: ` +
-      TAGS.map(tag => `${fmt(all.filter(l => hasTag(l, tag)).length)} tagged "${tag}"`).join(", ") +
-      `, ${fmt(used)} tagged "${USED_TAG}".` +
+      `${plural(all.length, "location", "locations")}, ${fmt(used)} tagged "${USED_TAG}". ` +
+      (file.tags.length
+        ? `${plural(file.tags.length, "tag", "tags")} to select from`
+        : "No tags to select from") +
+      (file.countryTags ? `; ${plural(file.countryTags, "country tag", "country tags")} left out.` : ".") +
       (file.read.skipped ? ` ${fmt(file.read.skipped)} skipped: no valid position.` : "");
   }
   // Step 3: the selection.
@@ -689,7 +762,7 @@ function render() {
   if (picked.length) {
     $("pickedSummary").hidden = $("pickedHint").hidden = false;
     $("pickedSummary").textContent =
-      `${plural(picked.length, "location", "locations")} tagged "${pickedTag}" in ` +
+      `${plural(picked.length, "location", "locations")}${taggedWords(pickedTag)} in ` +
       `${plural(countriesOf(picked).size, "country", "countries")} on ` +
       `${plural(continentsOf(picked).size, "continent", "continents")}.`;
   } else $("pickedEmpty").hidden = false;
@@ -701,9 +774,6 @@ function render() {
 
 /* ---------- start ---------- */
 {
-  const saved = store.get("tag", TAGS[0]);
-  const r = document.querySelector(`input[name=tag][value="${TAGS.includes(saved) ? saved : TAGS[0]}"]`);
-  if (r) r.checked = true;
   $("count").value = fmt(cleanCount(store.get("count", COUNT.default)));
   render();
 }

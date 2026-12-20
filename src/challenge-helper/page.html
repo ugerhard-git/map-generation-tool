@@ -49,8 +49,7 @@
             <span class="drop-hint">or drop it here</span>
           </div>
           <p class="hint">
-            The JSON file that map-making.app exports, with its locations tagged "10s" or "40s". It is read in
-            this browser and never uploaded.
+            The JSON file that map-making.app exports. It is read in this browser and never uploaded.
           </p>
           <div class="msg error" id="fileError" role="alert" hidden></div>
           <p class="file-info" id="fileInfo" role="status" hidden></p>
@@ -59,16 +58,10 @@
         <!-- Step 2: which locations and how many (app.js: step 2) -->
         <section class="step" id="stepSelect">
           <h2><span class="n">2</span>Select locations</h2>
-          <div role="radiogroup" aria-label="Locations tagged">
-            <span class="label">Locations tagged</span>
-            <label class="radio"
-              ><input type="radio" name="tag" value="10s" checked /><span
-                >10s <span class="available" id="available-10s"></span></span
-            ></label>
-            <label class="radio"
-              ><input type="radio" name="tag" value="40s" /><span
-                >40s <span class="available" id="available-40s"></span></span
-            ></label>
+          <div class="field first">
+            <label for="tag">From the locations tagged</label>
+            <select id="tag" disabled></select>
+            <p class="hint">The tags of your map, without country names and "used".</p>
           </div>
           <div class="field">
             <label for="count">How many</label>
@@ -131,6 +124,9 @@
          belongs to, worked out by the build from country-coder and the owner's list of country names
          (src/countries.js, distributionFacts); the same data as Distribution's. */
       const PLACES = /*PLACES*/;
+      /* The tag each country gets in a map file from the other tools, from the owner's list
+         (src/data/country-tags.json): "USA" for the United States. Here, to tell country tags apart. */
+      const COUNTRY_TAGS = /*COUNTRY_TAGS*/;
       /* Inside another site's frame, show only a link to open the app on its own, so nobody can lay a fake
          page over it and trick clicks (the security policy in the page itself cannot forbid framing). */
       let FRAMED = false;
