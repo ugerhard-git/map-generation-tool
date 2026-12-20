@@ -1,0 +1,134 @@
+/*
+ * Challenge Helper: the page's styles. The colours, the panel, the steps, buttons, messages and the map are
+ * the shared styles of the other tools (src/shared/style.css); below them, what only this page has: the
+ * file drop area (as in Distribution), the list of selected locations and their numbered pins on the map.
+ */
+/*SHARED style.css*/
+
+/* ---------- step 1: choosing a file (copied from Distribution) ---------- */
+/* The file field itself is hidden: its label is the button, which is clearer than the browser's own. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.drop {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px;
+  border: 2px dashed var(--line);
+  border-radius: 10px;
+}
+.drop.over {
+  border-color: var(--blue);
+  background: #f2f6fd;
+}
+.drop .file-btn {
+  display: inline-block;
+  margin: 0;
+}
+/* The keyboard focus is on the hidden field: show it on its button. */
+.drop:has(input:focus-visible) .file-btn {
+  outline: 3px solid var(--amber);
+  outline-offset: 2px;
+}
+.drop-hint {
+  color: var(--muted);
+}
+.file-info {
+  margin: 10px 0 0;
+  font-weight: 600;
+}
+#fileError {
+  margin-top: 10px;
+}
+
+/* ---------- step 2: which locations and how many ---------- */
+/* How many locations a tag still has, after its name. */
+.available {
+  color: var(--muted);
+}
+#select {
+  margin-top: 14px;
+}
+/* Inactive until a file with locations to select from is chosen. */
+.go:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.go:disabled:hover {
+  background: var(--blue);
+}
+
+/* ---------- step 3: the selected locations ---------- */
+.picked-summary {
+  margin: 0 0 10px;
+  font-weight: 600;
+}
+.picked {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.picked li {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+}
+/* The location's number, as on its pin on the map. */
+.picked .number {
+  flex: none;
+  min-width: 1.6em;
+  text-align: right;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+/* The country and continent: a button that shows the location on the map. */
+.picked .where {
+  flex: 1;
+  text-align: left;
+  color: var(--ink);
+  text-decoration: none;
+}
+.picked .where:hover {
+  text-decoration: underline;
+}
+.picked .where small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.picked a {
+  color: var(--blue-dark);
+}
+
+/* ---------- step 4: downloads ---------- */
+.downloads {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ---------- map: a numbered pin for each selected location ---------- */
+.pin {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--amber);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  font-weight: 800;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+.leaflet-container .pop .linkbtn {
+  display: block;
+  margin: 8px auto 0;
+}

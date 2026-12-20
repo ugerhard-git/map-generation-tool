@@ -1,8 +1,9 @@
-// Builds the three published pages from the files in src/: the Map Generation Tool (dist/index.html, from
+// Builds the published pages from the files in src/: the Map Generation Tool (dist/index.html, from
 // src/page.html, src/style.css and src/app.js), Unofficial (dist/unofficial/index.html, from the same
 // files in src/unofficial/), Distribution (dist/distribution/index.html, from src/distribution/; it has
-// no map and no Google, see buildPage) and Hidden coverage (dist/hidden-coverage/index.html, from
-// src/hidden-coverage/; a map, but none of the search data, see buildPage). Each page's files get the shared parts from src/shared/ put in (see
+// no map and no Google, see buildPage), Hidden coverage (dist/hidden-coverage/index.html, from
+// src/hidden-coverage/; a map, but none of the search data, see buildPage) and Challenge Helper
+// (dist/challenge-helper/index.html, from src/challenge-helper/; a map, no search and no Google). Each page's files get the shared parts from src/shared/ put in (see
 // src/assemble.js). Then the placeholders in the page (such as /*APP_JS*/) are filled with the styles, the
 // app code, the data, Leaflet, country-coder, the land map, the font and the icon, and the scripts are
 // fingerprinted for the Content Security Policy. The Google key comes from the GOOGLE_API_KEY environment
@@ -326,6 +327,7 @@ function buildPage(dir, out, data, { map = true, search = map, connect = "", ima
     // from there, and checks each file's integrity). A feature that needs another service (an Overpass server, say)
     // adds its host here, in the same pull request. A page without the map talks to nobody.
     // Hidden coverage names its own hosts (`connect`) and fetches nothing from the page's own site.
+    // Challenge Helper names none: it only shows the map's pictures.
     search ? "connect-src 'self' https://maps.googleapis.com" : `connect-src ${connect || "'none'"}`,
     "base-uri 'none'",
     "form-action 'none'",
@@ -421,6 +423,21 @@ buildPage(
     COUNTRY_TAGS: asScript(tagsByCode),
   },
   { map: false },
+);
+
+// Challenge Helper, at challenge-helper/: selects locations of a map file for a GeoGuessr challenge. It
+// has the map, to show the selection, but no search, no Google and no host to fetch from: only each
+// place's name and continent, the same data as Distribution's. No other tool links to it for now (the
+// owner's choice, December 2026).
+buildPage(
+  path.join(__dirname, "challenge-helper"),
+  "challenge-helper",
+  {
+    PLACES: asScript(
+      require("./countries.js").distributionFacts(require("@rapideditor/country-coder"), tagNames),
+    ),
+  },
+  { search: false },
 );
 
 // Hidden coverage, at hidden-coverage/:

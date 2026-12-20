@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+  <!--
+    Challenge Helper: the page's markup. The build (src/build.js) fills in the placeholders (the styles, the
+    app code, the libraries, the data, the icons and the security policy) and turns this into the single
+    published file, dist/challenge-helper/index.html. Sections are labelled with the same names as in
+    style.css and app.js. The page needs no Google key and talks to no server: the map file is read in the
+    browser and never leaves it. Only the map's pictures come from outside (OpenStreetMap).
+  -->
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Challenge Helper: locations for a GeoGuessr challenge from a map-making.app map</title>
+    <meta http-equiv="Content-Security-Policy" content="/*CSP*/" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <!-- Icons from src/icon.svg, built into the page as data: addresses (the build fills these in) -->
+    <link rel="icon" type="image/png" sizes="32x32" href="/*ICON_PNG*/" />
+    <link rel="icon" type="image/svg+xml" href="/*ICON_SVG*/" />
+    <link rel="apple-touch-icon" href="/*ICON_TOUCH*/" />
+    <style>
+      /*FONT_CSS*/
+      /*LEAFLET_CSS*/
+    </style>
+    <style>
+      /*APP_CSS*/
+    </style>
+  </head>
+  <body>
+    <!-- Shown instead of the app when another site puts this page in a frame (the check is in the scripts at the end) -->
+    <div class="framed" id="framed" hidden>
+      <p><b>This tool cannot be used inside another page.</b></p>
+      <p><a id="framedLink" href="./" target="_top" rel="noopener">Open it on its own</a></p>
+    </div>
+    <!-- The app: settings panel on the left, the map on the right (stacked on phones) -->
+    <div class="app">
+      <div class="panel">
+        <h1>Challenge Helper</h1>
+        <p class="lede">
+          Select random locations for a GeoGuessr challenge from a map-making.app map, spread over countries
+          and continents.
+        </p>
+
+        <!-- Step 1: the map file (app.js: step 1) -->
+        <section class="step" id="stepFile">
+          <h2><span class="n">1</span>Choose a map file</h2>
+          <div class="drop" id="drop">
+            <label class="btn primary file-btn" for="file">Choose a file</label>
+            <input type="file" id="file" accept=".json,application/json" class="visually-hidden" />
+            <span class="drop-hint">or drop it here</span>
+          </div>
+          <p class="hint">
+            The JSON file that map-making.app exports, with its locations tagged "10s" or "40s". It is read in
+            this browser and never uploaded.
+          </p>
+          <div class="msg error" id="fileError" role="alert" hidden></div>
+          <p class="file-info" id="fileInfo" role="status" hidden></p>
+        </section>
+
+        <!-- Step 2: which locations and how many (app.js: step 2) -->
+        <section class="step" id="stepSelect">
+          <h2><span class="n">2</span>Select locations</h2>
+          <div role="radiogroup" aria-label="Locations tagged">
+            <span class="label">Locations tagged</span>
+            <label class="radio"
+              ><input type="radio" name="tag" value="10s" checked /><span
+                >10s <span class="available" id="available-10s"></span></span
+            ></label>
+            <label class="radio"
+              ><input type="radio" name="tag" value="40s" /><span
+                >40s <span class="available" id="available-40s"></span></span
+            ></label>
+          </div>
+          <div class="field">
+            <label for="count">How many</label>
+            <div class="unit">
+              <input type="text" inputmode="numeric" autocomplete="off" id="count" /><span>locations</span>
+            </div>
+          </div>
+          <p class="hint">
+            Chosen at random, from at least three continents and with no country more than twice. Locations
+            tagged "used" are left out.
+          </p>
+          <button type="button" class="go" id="select" disabled>Select locations</button>
+          <div class="msg note" id="selectNote" role="status" hidden></div>
+        </section>
+
+        <!-- Step 3: the locations selected (app.js: step 3) -->
+        <section class="step" id="stepCheck">
+          <h2><span class="n">3</span>Check the locations</h2>
+          <p class="hint" id="pickedEmpty">The selected locations are listed here and shown on the map.</p>
+          <p class="picked-summary" id="pickedSummary" role="status" hidden></p>
+          <ol class="picked" id="picked"></ol>
+          <p class="hint" id="pickedHint" hidden>
+            "Preview" opens the location in Street View in a new tab. "Remove" takes another random location
+            in its place; a removed location is not selected again until you choose the file again.
+          </p>
+        </section>
+
+        <!-- Step 4: the two map files (app.js: step 4) -->
+        <section class="step" id="stepDownload">
+          <h2><span class="n">4</span>Download</h2>
+          <div class="downloads">
+            <button type="button" class="btn primary" id="downloadChallenge" disabled>Challenge map</button>
+            <button type="button" class="btn primary" id="downloadUsed" disabled>
+              Your map, with "used" tags
+            </button>
+          </div>
+          <p class="hint">
+            The challenge map holds only the selected locations: import it into map-making.app as a new map.
+            The second file is the map you chose, with the selected locations also tagged "used", so they are
+            not selected again: import it in place of your map.
+          </p>
+          <p class="msg note" id="downloadStatus" role="status" hidden></p>
+        </section>
+      </div>
+
+      <!-- The map with the selected locations (app.js: map) -->
+      <main class="stage">
+        <div class="mapwrap"><div id="map"></div></div>
+      </main>
+    </div>
+    <!-- Three script blocks follow; the build fills them in and fingerprints them for the security policy: the
+         libraries (Leaflet for the map, country-coder for a location's country), the data with the framing
+         check, and src/challenge-helper/app.js -->
+    <script>
+      /*LEAFLET_JS*/
+      /*COUNTRY_CODER_JS*/
+    </script>
+    <script>
+      /* Every country and territory: its English name, its continent and, for a territory, the country it
+         belongs to, worked out by the build from country-coder and the owner's list of country names
+         (src/countries.js, distributionFacts); the same data as Distribution's. */
+      const PLACES = /*PLACES*/;
+      /* Inside another site's frame, show only a link to open the app on its own, so nobody can lay a fake
+         page over it and trick clicks (the security policy in the page itself cannot forbid framing). */
+      let FRAMED = false;
+      try {
+        FRAMED = window.top !== window.self;
+      } catch {
+        FRAMED = true;
+      }
+      if (FRAMED) {
+        document.querySelector(".app").hidden = true;
+        document.getElementById("framed").hidden = false;
+        document.getElementById("framedLink").href = location.href.split("#")[0];
+      }
+    </script>
+    <script>
+      /*APP_JS*/
+    </script>
+  </body>
+</html>
