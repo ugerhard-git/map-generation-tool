@@ -381,7 +381,8 @@ const hasTag = (item, tag) => tagsOf(item).some(t => typeof t === "string" && t.
   // Remove keeps three continents: with a selection on two continents, the next comes from a third
   ok(
     await p.evaluate(() => {
-      const pool = poolOf("10s");
+      // (every 10s location that is not used, also the two removed above)
+      const pool = file.read.locations.filter(l => hasTag(l, "10s") && !hasTag(l, "used"));
       const of = code => pool.filter(l => l.place.code === code);
       const rest = [...of("DE").slice(0, 2), ...of("FR").slice(0, 2), of("JP")[0]];
       for (let i = 0; i < 100; i++) {
@@ -583,6 +584,131 @@ const hasTag = (item, tag) => tagsOf(item).some(t => typeof t === "string" && t.
       (await p.evaluate(() => window.__hacked)) === undefined,
     "a tag is shown as text, never as HTML",
   );
+
+  // Several challenge maps in a row: a country rests for the two maps after one it was in.
+  // The draws themselves first, with the countries to avoid given.
+  const rests = await p.evaluate(() => {
+    // (every 10s location that is not used, also those of the challenge maps downloaded above)
+    const pool = file.read.locations.filter(l => hasTag(l, "10s") && !hasTag(l, "used"));
+    const codes = list => list.map(l => l.place.code);
+    const europe = new Set(pool.filter(l => l.place.continent === "europe").map(l => l.place.code));
+    const others = new Set(pool.map(l => l.place.code).filter(c => !europe.has(c)));
+    const some = new Set(["DE", "FR", "ES", "IT"]);
+    const allBut = new Set(pool.map(l => l.place.code).filter(c => c !== "SE" && c !== "NO"));
+    const everything = new Set(pool.map(l => l.place.code));
+    const of = code => pool.filter(l => l.place.code === code);
+    const stay = [...of("DE").slice(0, 2), of("JP")[0], of("ZA")[0]];
+    return {
+      avoided: Array.from({ length: 200 }, () => drawSelection(pool, 10, Math.random, some)).every(
+        d => d.length === 10 && !codes(d).some(c => some.has(c)) && continentsOf(d).size >= 3,
+      ),
+      // every country outside Europe rests: three continents still, with as few of them as that takes
+      continents: Array.from({ length: 200 }, () => drawSelection(pool, 10, Math.random, others)).every(
+        d => d.length === 10 && continentsOf(d).size >= 3 && codes(d).filter(c => others.has(c)).length === 2,
+      ),
+      // too few locations outside the resting countries: those first, then the count is filled up
+      filled: Array.from({ length: 200 }, () => drawSelection(pool, 10, Math.random, allBut)).every(
+        d => d.length === 10 && codes(d).includes("SE") && codes(d).includes("NO"),
+      ),
+      replaced: Array.from({ length: 200 }, () => replacement(pool, stay, Math.random, some)).every(
+        l => l && !some.has(l.place.code),
+      ),
+      replacedAnyway: !!replacement(pool, stay, Math.random, everything),
+    };
+  });
+  ok(rests.avoided, "200 draws with four countries resting: none of them is selected, the rules hold");
+  ok(
+    rests.continents,
+    "with every country outside Europe resting, three continents come first: two resting locations, no more",
+  );
+  ok(rests.filled, "with too few locations elsewhere, resting countries fill up the selection");
+  ok(
+    rests.replaced && rests.replacedAnyway,
+    "a replacement avoids resting countries too, and takes one where nothing else is free",
+  );
+
+  // On the page: 15 countries on five continents, three locations each, and challenge maps of three
+  await p.reload();
+  const fifteen = [
+    ["DE", 51, 10],
+    ["FR", 47, 2],
+    ["ES", 40, -3],
+    ["JP", 36, 138],
+    ["TH", 15, 101],
+    ["IN", 22, 78],
+    ["ZA", -30, 24],
+    ["GH", 7.5, -1.2],
+    ["KE", -1, 37],
+    ["US", 39, -98],
+    ["CA", 53, -113],
+    ["MX", 23, -102],
+    ["BR", -10, -52],
+    ["CL", -33, -71],
+    ["PE", -12, -76],
+  ].flatMap(([code, lat, lng]) => spots(3, code, lat, lng, ["10s"]));
+  await p.setInputFiles("#file", mapFile("fifteen.json", fifteen));
+  await waitFree("10s", 45);
+  await p.fill("#count", "3");
+  await p.dispatchEvent("#count", "change");
+  const maps = [];
+  let restNotes = 0;
+  for (let i = 0; i < 6; i++) {
+    await p.click("#select");
+    if (/challenge maps downloaded/.test(await p.textContent("#selectNote"))) restNotes++;
+    maps.push(new Set((await selection()).map(l => l.code)));
+    await downloadOf("#downloadChallenge");
+  }
+  const shared = (a, b) => [...a].some(c => b.has(c));
+  ok(
+    maps.every((m, i) => i < 1 || !shared(m, maps[i - 1])) &&
+      maps.every((m, i) => i < 2 || !shared(m, maps[i - 2])) &&
+      restNotes === 0,
+    "six challenge maps in a row: no country of a map is in the next two maps: " +
+      maps.map(m => [...m].join("+")).join(", "),
+  );
+  // A selection that is not downloaded, or downloaded twice, is not one more map
+  await p.click("#select");
+  await p.click("#select");
+  await downloadOf("#downloadChallenge");
+  await downloadOf("#downloadChallenge");
+  const seventh = new Set((await selection()).map(l => l.code));
+  ok(
+    (await p.evaluate(() => downloadedMaps.length)) === 7 &&
+      !shared(seventh, maps[5]) &&
+      !shared(seventh, maps[4]),
+    "only downloaded challenge maps count, each once",
+  );
+  await p.click("#picked li:nth-child(1) button.rm");
+  {
+    const now = new Set((await selection()).map(l => l.code));
+    ok(
+      !shared(now, maps[5]) && !shared(now, maps[4]) && (await selection()).length === 3,
+      "a location removed after the download is replaced from a country that does not rest either",
+    );
+  }
+
+  // Where the file leaves no choice, resting countries are taken, and the page says so
+  await p.setInputFiles("#file", mapFile("one.json", spots(4, "AU", -25, 134, ["10s"])));
+  await waitFree("10s", 4);
+  await p.fill("#count", "2");
+  await p.dispatchEvent("#count", "change");
+  await p.click("#select");
+  ok(
+    await p.isHidden("#selectNote"),
+    "a country that was in none of the last two maps is selected without a note",
+  );
+  await downloadOf("#downloadChallenge");
+  await p.click("#select");
+  const restNote = await p.textContent("#selectNote");
+  ok(
+    (await selection()).length === 2 &&
+      /^2 locations lie in a country of the last 2 challenge maps downloaded: the other free locations were not enough\.$/.test(
+        restNote,
+      ),
+    "with only resting countries left, the selection is still made, with a note: " + restNote,
+  );
+  await p.fill("#count", "10");
+  await p.dispatchEvent("#count", "change");
 
   // A screenshot of a selection, and the hostile text
   await p.setInputFiles("#file", mapFile("My Map.json", LOCATIONS));

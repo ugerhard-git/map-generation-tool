@@ -8,7 +8,9 @@
 //
 //   - a location tagged "used" is never selected;
 //   - no country or territory more than twice (MAX_PER_COUNTRY);
-//   - at least three continents (MIN_CONTINENTS), where the locations to select from have that many.
+//   - at least three continents (MIN_CONTINENTS), where the locations to select from have that many;
+//   - where possible, no country of the last two challenge maps downloaded since the page was opened
+//     (REST_MAPS, "restingCountries"): the page tries, the rules above come first.
 //
 // The selection is listed and shown on the map. Each location can be previewed (a link that opens it in
 // Street View in a new tab, so the page needs no Google key) and removed: another random location then
@@ -27,8 +29,9 @@
 // (src/distribution/app.js: readMap, placeOf); the map follows src/shared/map.js.
 //
 // Shared state: `file` (the map file read, or null), `picked` (the selection), `pickedTag` (the tag it
-// was made from), `rejected` (locations the visitor removed) and `handedOut` (locations of challenge maps
-// already downloaded).
+// was made from), `rejected` (locations the visitor removed), `handedOut` (locations of challenge maps
+// already downloaded) and `downloadedMaps` (the countries of each challenge map downloaded since the page
+// was opened, for the countries that rest).
 //
 // Saved in the browser (localStorage, "challenge." + name): `tag` (the key of the tag chosen last, "" for
 // all locations; used for the next file that has it) and `count`.
@@ -46,6 +49,8 @@ const COUNT = { min: 1, max: 1000, default: 10 };
 /* The rules of a selection (the owner's, December 2026). */
 const MAX_PER_COUNTRY = 2;
 const MIN_CONTINENTS = 3;
+/* For how many challenge maps a country rests after one it was in (see restingCountries). */
+const REST_MAPS = 2;
 /* The continents' names, as in Distribution. */
 const CONTINENT_NAMES = {
   europe: "Europe",
@@ -318,32 +323,51 @@ function fillUp(start, candidates, count) {
  * First a plain random draw, which keeps the pool's own spread. Where that lands on too few continents
  * (a pool that is mostly Europe, say), the draw is made again starting from one random location on each
  * of as many random continents as needed.
+ *
+ * Countries that rest (those of the challenge maps downloaded just before, see restingCountries) are
+ * avoided where possible: their locations come after all others in both draws, so they are taken only to
+ * reach the count or the continents. The other rules come first.
  * @param {Location[]} pool
  * @param {number} count
  * @param {() => number} [random]
+ * @param {Set<string>} [resting] the codes of the countries to avoid
  * @returns {Location[]}
  */
-function drawSelection(pool, count, random = Math.random) {
+function drawSelection(pool, count, random = Math.random, resting = new Set()) {
   const wanted = Math.min(MIN_CONTINENTS, count, continentsOf(pool).size);
-  const plain = fillUp([], shuffled(pool, random), count);
-  if (continentsOf(plain).size >= wanted) return plain;
-  const order = shuffled(pool, random);
-  const continents = shuffled([...continentsOf(pool)], random).slice(0, wanted);
+  // In a random order, the locations of resting countries last.
+  const inOrder = () => {
+    const all = shuffled(pool, random);
+    return [...all.filter(l => !resting.has(l.place.code)), ...all.filter(l => resting.has(l.place.code))];
+  };
+  // Shuffled again, so that neither the locations of resting countries nor the seeds below always come
+  // at the same rounds of the challenge.
+  const plain = fillUp([], inOrder(), count);
+  if (continentsOf(plain).size >= wanted) return shuffled(plain, random);
+  const order = inOrder();
+  // The continents to start from, those first that the countries not resting reach.
+  const reached = continentsOf(order.filter(l => !resting.has(l.place.code)));
+  const all = shuffled([...continentsOf(pool)], random);
+  const continents = [...all.filter(c => reached.has(c)), ...all.filter(c => !reached.has(c))].slice(
+    0,
+    wanted,
+  );
   const seeds = continents.map(c => order.find(l => l.place.continent === c));
-  // Shuffled again, so the seeds are not always the first rounds of the challenge.
   return shuffled(fillUp(seeds, order, count), random);
 }
 
 /**
  * A random location to take the place of a removed one: from the pool, not selected already, and from a
  * country the selection has fewer than MAX_PER_COUNTRY times. While the selection is on fewer than
- * MIN_CONTINENTS continents, one from a further continent, where there is one.
+ * MIN_CONTINENTS continents, one from a further continent, where there is one. Among those, one from a
+ * country that does not rest (see drawSelection), where there is one.
  * @param {Location[]} pool
  * @param {Location[]} selection the locations that stay
  * @param {() => number} [random]
+ * @param {Set<string>} [resting] the codes of the countries to avoid
  * @returns {Location | null} null when the pool has none left within the rules
  */
-function replacement(pool, selection, random = Math.random) {
+function replacement(pool, selection, random = Math.random, resting = new Set()) {
   const taken = new Set(selection),
     counts = perCountry(selection);
   let candidates = pool.filter(l => !taken.has(l) && (counts[l.place.code] || 0) < MAX_PER_COUNTRY);
@@ -352,6 +376,8 @@ function replacement(pool, selection, random = Math.random) {
     const further = candidates.filter(l => l.place.continent && !have.has(l.place.continent));
     if (further.length) candidates = further;
   }
+  const rested = candidates.filter(l => !resting.has(l.place.code));
+  if (rested.length) candidates = rested;
   return candidates.length ? candidates[Math.floor(random() * candidates.length)] : null;
 }
 
@@ -423,6 +449,27 @@ let rejected = new Set();
 /* Locations of challenge maps already downloaded: not selected again, and tagged "used" in the download
    of the map. */
 let handedOut = new Set();
+/* The challenge maps downloaded since the page was opened, oldest first, whatever the file or tag: each
+   with the selection it came from (`draw`, counted up by "Select locations") and its countries. A
+   selection downloaded again, after a change, replaces its entry. */
+/** @type {{ draw: number, countries: Set<string> }[]} */
+const downloadedMaps = [];
+let draw = 0;
+/* The countries that rest: those of the last REST_MAPS challenge maps downloaded before the selection
+   shown. A new selection avoids them where it can, so a country in one challenge map comes again in the
+   fourth at the earliest (the owner's wish, December 2026). */
+const restingCountries = () =>
+  new Set(
+    downloadedMaps
+      .filter(m => m.draw !== draw)
+      .slice(-REST_MAPS)
+      .flatMap(m => [...m.countries]),
+  );
+/* How many of the locations lie in a resting country. */
+const restingIn = locations => {
+  const resting = restingCountries();
+  return locations.filter(l => resting.has(l.place.code)).length;
+};
 
 /* True for a choice step 2 offers: one of the file's tags (as its key), or all locations. */
 const isChoice = tag => tag === ALL || (!!file && file.tags.some(t => t.key === tag));
@@ -524,7 +571,8 @@ $("select").addEventListener("click", () => {
     count = cleanCount($("count").value),
     pool = poolOf(tag);
   $("count").value = fmt(count);
-  picked = drawSelection(pool, count);
+  draw++;
+  picked = drawSelection(pool, count, Math.random, restingCountries());
   pickedTag = tag;
   $("downloadStatus").hidden = true;
   const notes = [];
@@ -539,6 +587,11 @@ $("select").addEventListener("click", () => {
     notes.push(
       `The free locations${taggedWords(tag)} lie on only ${plural(continents, "continent", "continents")}.`,
     );
+  const resting = restingIn(picked);
+  if (resting)
+    notes.push(
+      `${plural(resting, "location lies", "locations lie")} in a country of the last ${REST_MAPS} challenge maps downloaded: the other free locations were not enough.`,
+    );
   showSelectNote(notes.join(" "));
   render();
   showSelection();
@@ -552,12 +605,14 @@ function removeLocation(location) {
   if (at < 0) return;
   rejected.add(location);
   const rest = picked.filter(l => l !== location);
-  const next = replacement(poolOf(pickedTag), rest);
+  const next = replacement(poolOf(pickedTag), rest, Math.random, restingCountries());
   picked = next ? picked.map(l => (l === location ? next : l)) : rest;
   $("downloadStatus").hidden = true;
   showSelectNote(
     next
-      ? ""
+      ? restingIn([next])
+        ? `Its place is taken by a location in a country of the last ${REST_MAPS} challenge maps downloaded: no other was free.`
+        : ""
       : `No other location${taggedWords(pickedTag)} is free to take its place: ${plural(picked.length, "location is", "locations are")} left.`,
   );
   render();
@@ -642,8 +697,12 @@ $("downloadChallenge").addEventListener("click", () => {
     `${downloadBase()}-challenge-${pickedTag === ALL ? "" : fileBase(pickedTag) + "-"}${today()}.json`,
     "application/json",
   );
-  // From now on these locations count as used, whatever is selected next.
+  // From now on these locations count as used, whatever is selected next, and their countries rest.
   for (const l of picked) handedOut.add(l);
+  const entry = { draw, countries: countriesOf(picked) };
+  const at = downloadedMaps.findIndex(m => m.draw === draw);
+  if (at < 0) downloadedMaps.push(entry);
+  else downloadedMaps[at] = entry;
   showDownloadStatus(
     `Challenge map downloaded: ${plural(picked.length, "location", "locations")}. Download your map with "used" tags too, so they are not selected again.`,
   );
