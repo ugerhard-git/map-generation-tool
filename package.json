@@ -20,12 +20,12 @@
     "@eslint/js": "10.0.1",
     "@fontsource/overpass": "5.3.0",
     "@rapideditor/country-coder": "6.0.0",
-    "eslint": "10.16.0",
+    "eslint": "10.17.0",
     "geotiff": "3.0.5",
-    "globals": "17.14.0",
+    "globals": "17.15.1",
     "leaflet": "1.9.4",
-    "playwright": "1.65.1",
-    "prettier": "3.10.1",
+    "playwright": "1.66.1",
+    "prettier": "3.10.3",
     "world-atlas": "2.0.2"
   }
 }
